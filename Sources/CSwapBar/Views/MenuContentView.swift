@@ -58,6 +58,9 @@ struct MenuContentView: View {
                 Task { await store.refreshUsage(force: true) }
             }
             .disabled(store.isRefreshingUsage)
+            headerButton("chart.bar.xaxis", help: "Statistics") {
+                StatsWindowController.show()
+            }
             headerButton("gearshape", help: "Settings") {
                 SettingsWindowController.show()
             }

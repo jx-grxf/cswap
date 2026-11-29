@@ -15,12 +15,17 @@ Sources/
 │   ├── SessionMover.swift     # /swap and Move: end a session, resume it in another account
 │   ├── SeatCredentialReader.swift  # Read-only login access, advisory lock
 │   ├── SeatUsage.swift / UsageService.swift / UsageSnapshot.swift  # Usage fetch and shared cache
+│   ├── StatsStore.swift       # Reads transcripts, assigns replies to accounts, keeps ~/.cswap/.stats
+│   ├── SessionOwners.swift    # Session → account from Claude Desktop and T3 Code records (read-only)
+│   ├── StatsReport.swift / StatsModels.swift  # Figures per account and range, formatting
+│   ├── ModelPricing.swift     # LiteLLM price list, cached for a day
 │   ├── ClaudeLauncher.swift   # Starts `claude` in an account
 │   └── TerminalLauncher.swift # New terminal windows (Ghostty or Terminal.app)
 ├── cswap/                     # The command-line tool, bundled at CSwap.app/Contents/MacOS/cswap
 └── CSwapBar/                  # The menu bar app (MenuBarExtra, LSUIElement)
     ├── Services/              # AppState, file watcher, Sparkle updates
     ├── Settings/              # Settings window
+    ├── Stats/                 # Statistics window, heatmap and charts
     └── Views/                 # Popover, account rows, add-account sheet
 ```
 
@@ -58,6 +63,7 @@ Don't override `HOME` for this: `security` finds the login Keychain through `HOM
 - Never write, refresh, copy or restore an OAuth credential. Claude Code owns each account's single-use refresh token; CSwap only reads the current access token to show usage. Swapping credentials is what made earlier switchers log people out.
 - Take Claude Code's advisory lock (the `<.claude.json>.lock` directory) when merging into an account's `.claude.json`.
 - Account folders, the usage cache (`~/Library/Application Support/CSwap`) and Keychain output never belong in fixtures, logs or commits.
+- Transcripts, `~/.cswap/.stats` and the Claude Desktop or T3 Code records the statistics read hold prompts and project paths; keep them out of fixtures and issues too.
 - Don't log tokens, authorization headers or account JSON.
 
 ## Style
