@@ -34,6 +34,11 @@ struct CSwapCLI {
                 ("cswap sessions", "List running sessions per account"),
                 ("cswap move <name> --pid <pid>", "Move a running session to another account"),
             ]),
+            section("STATS", [
+                ("cswap stats [name]", "Tokens, sessions and cost per account"),
+                ("cswap stats --7d | --30d", "… for the last 7 or 30 days"),
+                ("cswap stats --plain | --json", "Print once instead of the interactive view"),
+            ]),
             section("CLAUDE DESKTOP", [
                 ("cswap desktop", "Show each account's Desktop profile"),
                 ("cswap desktop <name>", "Open Claude Desktop with that account"),
@@ -74,6 +79,8 @@ struct CSwapCLI {
                 }
             case "sessions":
                 sessions()
+            case "stats":
+                await stats(args)
             case "desktop":
                 try desktop(args)
             case "add":

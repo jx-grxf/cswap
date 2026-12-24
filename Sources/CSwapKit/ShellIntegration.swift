@@ -255,7 +255,7 @@ public struct ShellIntegration {
 public enum CLICommands {
     public static let names = [
         "list", "ls", "status", "use", "best", "move", "swap", "sessions", "add", "login",
-        "remove", "rm", "sync", "setup", "doctor", "run", "help", "version", "desktop",
+        "remove", "rm", "sync", "setup", "doctor", "run", "help", "version", "desktop", "stats",
         "--help", "-h", "--version", "-v",
     ]
 }
