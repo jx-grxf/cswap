@@ -11,6 +11,7 @@ Sources/
 ├── CSwapKit/                  # Shared core; never writes a credential
 │   ├── Seat.swift             # One account ("seat"): folder, Keychain item name, running sessions
 │   ├── SeatStore.swift        # Create/remove/list accounts, shared symlinks, .claude.json merge, default
+│   ├── DesktopProfiles.swift  # One Claude Desktop data folder and window per account
 │   ├── ShellIntegration.swift # zsh/bash script, startup-file lines, migration
 │   ├── SessionMover.swift     # /swap and Move: end a session, resume it in another account
 │   ├── SeatCredentialReader.swift  # Read-only login access, advisory lock
