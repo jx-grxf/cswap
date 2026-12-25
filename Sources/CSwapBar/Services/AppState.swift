@@ -74,6 +74,23 @@ final class AppState: ObservableObject {
         return seats.first { $0.id != info.id && $0.email?.caseInsensitiveCompare(email) == .orderedSame }
     }
 
+    /// `duplicate(of:)`'s title for every seat that has one, keyed by slug:
+    /// one pass for the whole menu instead of a scan of all seats per row.
+    func duplicateTitles() -> [String: String] {
+        var byEmail: [String: [SeatInfo]] = [:]
+        for info in seats {
+            guard let email = info.email else { continue }
+            byEmail[email.lowercased(), default: []].append(info)
+        }
+        var titles: [String: String] = [:]
+        for group in byEmail.values where group.count > 1 {
+            for info in group {
+                titles[info.id] = group.first { $0.id != info.id }?.title
+            }
+        }
+        return titles
+    }
+
     init() {
         usage = UsageCache.load()
         // The first load runs before the menu can open, so it never shows an
