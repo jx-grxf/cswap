@@ -162,12 +162,19 @@ public struct ShellIntegration {
     /// update also updates the script.
     public func writeScript(cliPath: String) throws {
         try store.ensureRoot()
-        let script = Self.script(cliPath: cliPath, handoffDirectory: store.handoffDirectory.path, legacyAlias: store.usesLegacyRoot)
-        try Data(script.utf8).write(to: scriptURL, options: .atomic)
+        let script = Data(Self.script(cliPath: cliPath, handoffDirectory: store.handoffDirectory.path, legacyAlias: store.usesLegacyRoot).utf8)
+        try writeIfChanged(script, to: scriptURL)
         // Startup files from before the rename source shell.zsh.
         if FileManager.default.fileExists(atPath: legacyScriptURL.path) {
-            try Data(script.utf8).write(to: legacyScriptURL, options: .atomic)
+            try writeIfChanged(script, to: legacyScriptURL)
         }
+    }
+
+    /// The app's own watcher sees every write under the root, so an
+    /// unchanged script is left alone.
+    private func writeIfChanged(_ data: Data, to url: URL) throws {
+        guard (try? Data(contentsOf: url)) != data else { return }
+        try data.write(to: url, options: .atomic)
     }
 
     static func script(cliPath: String, handoffDirectory: String, legacyAlias: Bool) -> String {

@@ -48,10 +48,12 @@ struct AddAccountSheet: View {
         .padding(20)
         .frame(width: 400)
         .onReceive(loginPoll) { _ in
-            guard createdSlug != nil, created?.isLoggedIn != true else { return }
-            store.reload()
-            if created?.isLoggedIn == true {
-                Task { await store.refreshUsage(force: true) }
+            guard let slug = createdSlug, created?.isLoggedIn != true else { return }
+            Task {
+                await store.reload(seat: slug)
+                if created?.isLoggedIn == true {
+                    await store.refreshUsage(force: true)
+                }
             }
         }
     }
