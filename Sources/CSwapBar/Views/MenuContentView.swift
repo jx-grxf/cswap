@@ -26,8 +26,10 @@ struct MenuContentView: View {
         .frame(width: 440)
         .background(GeometryReader { MenuWindowSizer(contentHeight: $0.size.height) })
         .task {
-            store.reload()
-            await store.refreshUsage()
+            await store.reload()
+            // Not a child of this task: closing the menu cancels it, and the
+            // cancelled fetches would count as network errors and back off.
+            Task { await store.refreshUsage() }
         }
     }
 

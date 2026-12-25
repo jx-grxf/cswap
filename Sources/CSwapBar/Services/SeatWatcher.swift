@@ -5,13 +5,15 @@ import Foundation
 /// `cswap use`, logins, new accounts and starting or ending sessions within
 /// a second instead of on the next timer tick.
 final class SeatWatcher {
-    enum Change {
+    enum Change: Hashable {
         /// Only session records changed: cheap to pick up.
         case sessions
         /// Usage numbers fetched by `cswap`.
         case usage
-        /// Default account, accounts or logins changed.
+        /// Default account or the list of accounts changed.
         case seats
+        /// One account's login or profile changed.
+        case seat(String)
     }
 
     private var stream: FSEventStreamRef?
@@ -66,7 +68,13 @@ final class SeatWatcher {
         let name = (path as NSString).lastPathComponent
         let parent = (path as NSString).deletingLastPathComponent
         if parent == seatsRoot, !name.hasPrefix(".") || name == ".default" { return .seats }
-        if name == ".claude.json" || name == ".credentials.json" { return .seats }
+        if name == ".claude.json" || name == ".credentials.json" {
+            // Claude Code rewrites a seat's .claude.json many times an hour.
+            if (parent as NSString).deletingLastPathComponent == seatsRoot {
+                return .seat((parent as NSString).lastPathComponent)
+            }
+            return .seats
+        }
         return nil
     }
 

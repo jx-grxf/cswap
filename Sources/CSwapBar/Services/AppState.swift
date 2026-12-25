@@ -9,6 +9,9 @@ struct SeatInfo: Identifiable, Equatable {
     var organizationName: String?
     var planLabel: String?
     var isLoggedIn: Bool
+    /// claude.ai account id from `.claude.json`, kept so matching Claude
+    /// Desktop profiles doesn't parse that file again.
+    var accountUUID: String?
     var sessions: [RunningSession]
     /// Claude Desktop profile logged in to this account, or the one CSwap
     /// created for it that is still waiting for its login.
@@ -49,6 +52,11 @@ final class AppState: ObservableObject {
     private var watcher: SeatWatcher?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var lastActionClear: Task<Void, Never>?
+    private var pendingLoad = SeatLoadRequest()
+    private var loadTask: Task<Void, Never>?
+    /// Counts the app's own changes to the seat list and the default seat. A
+    /// load that started before one of them is dropped and run again.
+    private var localEdits = 0
 
     /// Per-seat "do not fetch before" gate. Respected even by forced
     /// refreshes — the usage endpoint budget (~30/hour/account) is precious.
@@ -68,7 +76,9 @@ final class AppState: ObservableObject {
 
     init() {
         usage = UsageCache.load()
-        reload()
+        // The first load runs before the menu can open, so it never shows an
+        // empty list; every later one runs off the main thread.
+        show(seatLoader.load(SeatLoadRequest(everything: true), current: []))
         refreshShellIntegration()
         restartUsageTimer()
         startWatching()
@@ -90,14 +100,7 @@ final class AppState: ObservableObject {
     }
 
     func reloadDesktop() {
-        let assigned = desktopStore.assign(desktopStore.profiles(), to: seats.map(\.seat))
-        for index in seats.indices {
-            let profile = DesktopProfileStore.preferred(assigned[seats[index].id] ?? [])
-            let ownUUID = store.profile(of: seats[index].seat)?.accountUUID
-            let foreign = profile.map { $0.isLoggedIn && $0.accountUUID != nil && $0.accountUUID != ownUUID } ?? false
-            if seats[index].desktop != profile { seats[index].desktop = profile }
-            if seats[index].desktopHasForeignLogin != foreign { seats[index].desktopHasForeignLogin = foreign }
-        }
+        Task { await load(SeatLoadRequest(desktop: true)) }
     }
 
     /// Follows what `cswap` and Claude Code change on disk.
@@ -113,23 +116,27 @@ final class AppState: ObservableObject {
         self.watcher = watcher
     }
 
+    /// Session records change on every reply and Claude Code rewrites a
+    /// seat's `.claude.json` many times an hour; read again only what changed.
     private func apply(_ changes: Set<SeatWatcher.Change>) {
-        if changes.contains(.seats) {
-            reload()
-        } else if changes.contains(.sessions) {
-            reloadSessions()
+        var request = SeatLoadRequest()
+        for change in changes {
+            switch change {
+            case .seats: request.everything = true
+            case let .seat(slug): request.seats.insert(slug)
+            case .sessions: request.sessions = true
+            case .usage: break
+            }
         }
-        if changes.contains(.usage) {
-            mergeCachedUsage()
+        let mergesUsage = changes.contains(.usage)
+        guard !request.isEmpty else {
+            if mergesUsage { mergeCachedUsage() }
+            return
         }
-    }
-
-    /// Session records change on every reply; refresh them without asking
-    /// the Keychain about every login again.
-    private func reloadSessions() {
-        for index in seats.indices {
-            let fresh = store.runningSessions(of: seats[index].seat)
-            if fresh != seats[index].sessions { seats[index].sessions = fresh }
+        // Usage is matched to each seat's login, so merge it after the load.
+        Task {
+            await load(request)
+            if mergesUsage { mergeCachedUsage() }
         }
     }
 
@@ -153,28 +160,61 @@ final class AppState: ObservableObject {
 
     // MARK: - Loading
 
-    func reload() {
-        seats = store.seats().map { seat in
-            let profile = store.profile(of: seat)
-            let credentials = reader.credentials(for: seat)
-            return SeatInfo(
-                seat: seat,
-                // A profile without a stored login is a leftover from an
-                // unfinished login; don't present it as this seat's account.
-                email: credentials == nil ? nil : profile?.email,
-                organizationName: credentials == nil ? nil : profile?.organizationName,
-                planLabel: credentials?.planLabel,
-                isLoggedIn: credentials != nil && profile != nil,
-                sessions: store.runningSessions(of: seat)
-            )
+    /// Reads every seat again. The work runs off the main thread, so the
+    /// menu stays responsive with many accounts.
+    func reload() async {
+        await load(SeatLoadRequest(everything: true))
+    }
+
+    /// Reads one seat's login and profile again.
+    func reload(seat slug: String) async {
+        await load(SeatLoadRequest(seats: [slug]))
+    }
+
+    /// Loads run one at a time. A request made while one runs is merged into
+    /// the next, and the caller resumes once the queue is empty, so its
+    /// request is in `seats` by then.
+    private func load(_ request: SeatLoadRequest) async {
+        pendingLoad.merge(request)
+        if loadTask == nil {
+            loadTask = Task { [weak self] in await self?.runLoads() }
         }
+        await loadTask?.value
+    }
+
+    private var seatLoader: SeatLoader {
+        SeatLoader(store: store, reader: reader, desktopStore: desktopStore)
+    }
+
+    private func runLoads() async {
+        let loader = seatLoader
+        while !pendingLoad.isEmpty {
+            let request = pendingLoad
+            pendingLoad = SeatLoadRequest()
+            let current = seats
+            let edits = localEdits
+            let result = await Task.detached(priority: .userInitiated) {
+                loader.load(request, current: current)
+            }.value
+            if edits == localEdits {
+                show(result)
+            } else {
+                pendingLoad.merge(SeatLoadRequest(everything: true))
+            }
+        }
+        loadTask = nil
+    }
+
+    private func show(_ result: SeatLoadResult) {
+        if seats != result.seats { seats = result.seats }
         // Numbers cached for another login of the same seat are wrong now.
         for info in seats where usage[info.id]?.belongs(to: info.email) == false {
             usage[info.id] = nil
         }
-        defaultSlug = store.defaultSeat().slug
-        isShellIntegrationInstalled = ShellIntegration(store: store).isInstalled
-        reloadDesktop()
+        if let slug = result.defaultSlug, slug != defaultSlug { defaultSlug = slug }
+        if let installed = result.isShellIntegrationInstalled, installed != isShellIntegrationInstalled {
+            isShellIntegrationInstalled = installed
+        }
     }
 
     // MARK: - Usage
@@ -256,7 +296,7 @@ final class AppState: ObservableObject {
         let interval = TimeInterval(max(3, refreshIntervalMinutes)) * 60
         refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.reload()
+                await self?.reload()
                 await self?.refreshUsage()
             }
         }
@@ -269,6 +309,7 @@ final class AppState: ObservableObject {
     func makeDefault(_ info: SeatInfo) {
         do {
             try store.setDefault(info.seat)
+            localEdits += 1
             defaultSlug = info.id
             lastAction = "New sessions use \(info.email ?? info.title). Move a running session: /swap"
             errorMessage = nil
@@ -296,8 +337,12 @@ final class AppState: ObservableObject {
     func addSeat(named slug: String, email: String?) -> Bool {
         do {
             let seat = try store.create(slug: slug)
-            reload()
+            localEdits += 1
+            // Listed at once as not logged in; the background load fills it in.
+            let index = seats.firstIndex { !$0.seat.isMain && $0.id > slug } ?? seats.endIndex
+            seats.insert(SeatInfo(seat: seat, isLoggedIn: false, sessions: []), at: index)
             logIn(seat, email: email)
+            Task { await reload() }
             return true
         } catch {
             errorMessage = friendlyMessage(error)
@@ -353,10 +398,14 @@ final class AppState: ObservableObject {
     func remove(_ info: SeatInfo) {
         do {
             try store.remove(info.seat)
+            localEdits += 1
+            seats.removeAll { $0.id == info.id }
+            // SeatStore.remove has reset the default to main on disk.
+            if defaultSlug == info.id { defaultSlug = Seat.mainSlug }
             usage[info.id] = nil
             usageProblems[info.id] = nil
             UsageCache.save(usage)
-            reload()
+            Task { await reload() }
             lastAction = "Removed \(info.title)"
         } catch {
             errorMessage = friendlyMessage(error)
@@ -392,6 +441,9 @@ final class AppState: ObservableObject {
             try process.run()
             process.waitUntilExit()
             if process.terminationStatus == 0 {
+                localEdits += 1
+                // Setup also succeeds for a shell it cannot set up.
+                isShellIntegrationInstalled = ShellIntegration(store: store).isInstalled
                 lastAction = "cswap is set up — open a new terminal tab"
                 errorMessage = nil
             } else {
@@ -401,7 +453,7 @@ final class AppState: ObservableObject {
         } catch {
             errorMessage = friendlyMessage(error)
         }
-        reload()
+        Task { await reload() }
     }
 
     /// Shell command running `cswap` with `arguments`; prefers the stable
@@ -430,8 +482,15 @@ final class AppState: ObservableObject {
 
     func openDesktop(_ info: SeatInfo) {
         do {
-            let isNew = info.desktop == nil
-            let result = try desktopStore.open(seat: info.seat)
+            // Match the profiles again, since a Desktop sign-in can change
+            // without an event, but with the account ids the last load read:
+            // open(seat:) would parse every seat's .claude.json on the main
+            // thread.
+            let accounts = seats.map { (slug: $0.id, accountUUID: $0.accountUUID) }
+            let profiles = desktopStore.assign(desktopStore.profiles(), toAccounts: accounts)[info.id] ?? []
+            let profile = DesktopProfileStore.preferred(profiles)
+            let isNew = profile == nil
+            let result = try desktopStore.open(profile?.dataDir ?? desktopStore.newDataDir(for: info.seat))
             errorMessage = nil
             if isNew {
                 lastAction = "New Claude Desktop window for \(info.title): log in there as \(info.email ?? "this account")"

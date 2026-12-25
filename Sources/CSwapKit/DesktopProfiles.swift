@@ -106,13 +106,21 @@ public struct DesktopProfileStore: Sendable {
     /// claude.ai account, otherwise the seat named by the folder. Keyed by
     /// seat slug.
     public func assign(_ profiles: [DesktopProfile], to seatList: [Seat]) -> [String: [DesktopProfile]] {
+        assign(profiles, toAccounts: seatList.map { (slug: $0.slug, accountUUID: seats.profile(of: $0)?.accountUUID) })
+    }
+
+    /// `assign(_:to:)` for callers that already read each seat's claude.ai
+    /// account id, so no `.claude.json` is parsed again.
+    public func assign(
+        _ profiles: [DesktopProfile], toAccounts accounts: [(slug: String, accountUUID: String?)]
+    ) -> [String: [DesktopProfile]] {
         var byAccount: [String: String] = [:]
-        for seat in seatList {
-            if let uuid = seats.profile(of: seat)?.accountUUID, byAccount[uuid] == nil {
-                byAccount[uuid] = seat.slug
+        for account in accounts {
+            if let uuid = account.accountUUID, byAccount[uuid] == nil {
+                byAccount[uuid] = account.slug
             }
         }
-        let known = Set(seatList.map(\.slug))
+        let known = Set(accounts.map(\.slug))
         var result: [String: [DesktopProfile]] = [:]
         for profile in profiles {
             let owner = profile.isLoggedIn ? profile.accountUUID.flatMap { byAccount[$0] } : nil
