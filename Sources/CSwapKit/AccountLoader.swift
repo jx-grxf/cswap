@@ -104,11 +104,18 @@ public struct AccountLoader: Sendable {
         )
         for index in seats.indices {
             let profile = DesktopProfileStore.preferred(assigned[seats[index].id] ?? [])
-            let ownUUID = seats[index].accountUUID
             seats[index].desktop = profile
-            seats[index].desktopHasForeignLogin =
-                profile.map { $0.isLoggedIn && $0.accountUUID != nil && $0.accountUUID != ownUUID } ?? false
+            seats[index].desktopHasForeignLogin = Self.hasForeignLogin(profile, for: seats[index], among: seats)
         }
+    }
+
+    /// Only the account itself can be wrong while it is logged out or shares
+    /// its login with another one. Its Desktop window may then be the one
+    /// that still has the right login, so nobody should log out there.
+    static func hasForeignLogin(_ profile: DesktopProfile?, for account: Account, among accounts: [Account]) -> Bool {
+        guard let profile, profile.isLoggedIn, let desktop = profile.accountUUID, desktop != account.accountUUID,
+              account.isLoggedIn else { return false }
+        return !accounts.contains { $0.id != account.id && $0.isLoggedIn && $0.sharesLogin(with: account) }
     }
 
     /// `map` with the calls spread over all cores: each one mostly waits on
