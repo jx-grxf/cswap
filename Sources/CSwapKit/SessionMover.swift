@@ -171,7 +171,7 @@ public struct SessionMover: Sendable {
         return .sameTab
     }
 
-    private func handOff(
+    func handOff(
         claude: ProcessTable.Entry, sessionID: String, shellPID: Int32?,
         workingDirectory: String?, to target: Seat, cliPath: String
     ) throws -> Handoff {
@@ -229,7 +229,13 @@ struct ProcessTable {
         let argv0: String
 
         var isClaude: Bool {
-            (argv0 as NSString).lastPathComponent == "claude" || argv0.contains("/claude/versions/")
+            // `ps` separates arguments by spaces, so a home folder with one
+            // cuts the path short; the kernel knows where it ends.
+            Self.isClaude(argv0) || DesktopProfileStore.arguments(of: pid)?.first.map(Self.isClaude) == true
+        }
+
+        private static func isClaude(_ path: String) -> Bool {
+            (path as NSString).lastPathComponent == "claude" || path.contains("/claude/versions/")
         }
     }
 
