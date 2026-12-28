@@ -19,7 +19,7 @@ case "$CHANNEL" in
   *) echo "error: unsupported update channel $CHANNEL" >&2; exit 1 ;;
 esac
 
-grep -q 'exact: "2.9.2"' Package.swift
-grep -q '"version" : "2.9.2"' Package.resolved
+grep -q 'exact: "2.9.5"' Package.swift
+grep -q '"version" : "2.9.5"' Package.resolved
 
 echo "release metadata ok: $TAG ($CHANNEL)"
