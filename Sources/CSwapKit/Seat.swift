@@ -89,6 +89,10 @@ public struct RunningSession: Identifiable, Hashable, Sendable, Decodable {
     public var status: String?
     /// Milliseconds since epoch.
     public var startedAt: Double?
+    /// When the last prompt was typed, in milliseconds since epoch.
+    public var promptedAt: Double?
+    /// Claude Code's `entrypoint`: cli, claude-desktop, …
+    public var entrypoint: String?
     /// Filled in by `SeatStore`; not part of the record.
     public var seatSlug: String = ""
 
@@ -103,7 +107,20 @@ public struct RunningSession: Identifiable, Hashable, Sendable, Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case pid, sessionId, cwd, name, status, startedAt
+        case pid, sessionId, cwd, name, status, startedAt, promptedAt, entrypoint
+    }
+}
+
+enum SessionID {
+    /// Session ids become file names; one from outside must not leave the folder.
+    static func isValid(_ id: String) -> Bool {
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+                 UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"): return true
+            default: return false
+            }
+        }
     }
 }
 

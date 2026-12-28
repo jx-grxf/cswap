@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The script is plain POSIX-ish shell that zsh and bash (including the
 /// bash 3.2 macOS ships) both run.
-public struct ShellIntegration {
+public struct ShellIntegration: Sendable {
 
     public enum Shell: String, CaseIterable, Sendable {
         case zsh, bash
@@ -15,6 +15,9 @@ public struct ShellIntegration {
     public struct Report: Sendable {
         public var changedFiles: [String] = []
         public var unchangedFiles: [String] = []
+        /// Copies of startup files made before CSwap changed them for the
+        /// first time.
+        public var backups: [String] = []
         /// The login shell isn't zsh or bash (fish, for example).
         public var unsupportedShell: String?
     }
@@ -82,19 +85,12 @@ public struct ShellIntegration {
         // Tests relocate HOME through CSWAP_HOME; never read the real ~/.zshenv there.
         guard environment["CSWAP_HOME"].map({ $0.isEmpty }) ?? true,
               FileManager.default.isExecutableFile(atPath: "/bin/zsh") else { return nil }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = ["-c", "print -r -- \"$ZDOTDIR\""]
         var env = environment
         env.removeValue(forKey: "ZDOTDIR")
-        process.environment = env
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        process.waitUntilExit()
-        let dir = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // A `~/.zshenv` that waits for something must not hang the app.
+        let output = Subprocess.run("/bin/zsh", ["-c", "print -r -- \"$ZDOTDIR\""], environment: env, timeout: 5)
+        guard output.succeeded else { return nil }
+        let dir = output.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return dir.isEmpty || dir == store.home.path ? nil : dir
     }
 
@@ -111,14 +107,21 @@ public struct ShellIntegration {
         }
     }
 
+    /// False as well when the command the script starts is gone, such as a
+    /// link into an app that was moved: `claude` then ignores the accounts.
     public var isInstalled: Bool {
-        guard FileManager.default.fileExists(atPath: scriptURL.path)
-            || FileManager.default.fileExists(atPath: legacyScriptURL.path) else { return false }
+        guard FileManager.default.isExecutableFile(atPath: commandURL.path),
+              FileManager.default.fileExists(atPath: scriptURL.path)
+                || FileManager.default.fileExists(atPath: legacyScriptURL.path) else { return false }
+        let lines = [sourceLine, Self.legacyLines[1]].map { Data($0.utf8) }
         return Shell.allCases.flatMap(startupFiles(for:)).contains { url in
-            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-            return text.contains(sourceLine) || text.contains(Self.legacyLines[1])
+            guard let text = try? SafeFile.read(url) else { return false }
+            return lines.contains { text.range(of: $0) != nil }
         }
     }
+
+    /// The stable path `cswap setup` links to the current binary.
+    public var commandURL: URL { store.home.appendingPathComponent(".local/bin/cswap") }
 
     // MARK: - Install
 
@@ -132,7 +135,7 @@ public struct ShellIntegration {
 
         for shell in targetShells {
             for file in startupFiles(for: shell) {
-                if try addSourceLine(to: file) {
+                if try addSourceLine(to: file, backups: &report.backups) {
                     report.changedFiles.append(file.path)
                 } else {
                     report.unchangedFiles.append(file.path)
@@ -142,19 +145,23 @@ public struct ShellIntegration {
         return report
     }
 
-    /// Returns whether `file` changed. Writes through a symlink, so a
+    /// Returns whether `file` changed. Works on bytes, so a file in another
+    /// encoding keeps its contents, and writes through a symlink, so a
     /// startup file kept in a dotfiles repo stays a link.
-    private func addSourceLine(to link: URL) throws -> Bool {
-        let file = link.resolvingSymlinksInPath()
-        let current = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        var lines = current.components(separatedBy: "\n")
-        if lines.contains(sourceLine) && !lines.contains(where: Self.legacyLines.contains) { return false }
+    private func addSourceLine(to file: URL, backups: inout [String]) throws -> Bool {
+        let newline = UInt8(ascii: "\n")
+        let current = try SafeFile.read(file) ?? Data()
+        var lines = current.split(separator: newline, omittingEmptySubsequences: false).map { Data($0) }
+        let wanted = Data(sourceLine.utf8)
+        let legacy = Self.legacyLines.map { Data($0.utf8) }
+        if lines.contains(wanted), !lines.contains(where: legacy.contains) { return false }
 
-        lines.removeAll { Self.legacyLines.contains($0) || $0 == Self.marker || $0 == sourceLine }
-        while lines.last == "" { lines.removeLast() }
-        let block = [Self.marker, sourceLine]
-        let updated = (lines.isEmpty ? block : lines + [""] + block).joined(separator: "\n") + "\n"
-        try Data(updated.utf8).write(to: file, options: .atomic)
+        if let copy = try SafeFile.backUp(file, in: store.root.appendingPathComponent(".backups")) { backups.append(copy.path) }
+        let marker = Data(Self.marker.utf8)
+        lines.removeAll { legacy.contains($0) || $0 == marker || $0 == wanted }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        let updated = (lines.isEmpty ? [] : lines + [Data()]) + [marker, wanted, Data()]
+        try SafeFile.write(Data(updated.joined(separator: [newline])), to: file)
         return true
     }
 
@@ -208,6 +215,8 @@ public struct ShellIntegration {
         _cswap_session() {
           local handoff=\(handoff) rc line
           local -a next
+          # Left by a shell that had the same PID; it names someone else's session.
+          command rm -f "$handoff"
           CSWAP_SHELL_PID=$$ \(cli) run "$@"
           rc=$?
           while [ -f "$handoff" ]; do
@@ -263,6 +272,7 @@ public enum CLICommands {
     public static let names = [
         "list", "ls", "status", "use", "default", "best", "move", "swap", "sessions", "add", "login",
         "remove", "rm", "sync", "setup", "doctor", "run", "help", "version", "desktop", "stats",
+        "folder", "config", "hook",
         "--help", "-h", "--version", "-v",
     ]
 }

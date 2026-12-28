@@ -8,6 +8,14 @@ public struct CSwapSettings: Codable, Equatable, Sendable {
     public var limits = LimitPolicy()
 
     public init() {}
+
+    /// A value this version doesn't know or that is missing keeps its default
+    /// instead of throwing the other settings away.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        switchesAtLimit = (try? values.decode(Bool.self, forKey: .switchesAtLimit)) ?? switchesAtLimit
+        limits = (try? values.decode(LimitPolicy.self, forKey: .limits)) ?? limits
+    }
 }
 
 public struct SettingsStore: Sendable {
@@ -21,14 +29,15 @@ public struct SettingsStore: Sendable {
     public var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
 
     public func load() -> CSwapSettings {
-        guard let data = try? Data(contentsOf: url) else { return CSwapSettings() }
-        return (try? JSONDecoder().decode(CSwapSettings.self, from: data)) ?? CSwapSettings()
+        (try? SafeFile.decode(CSwapSettings.self, from: url)) ?? CSwapSettings()
     }
 
     public func update(_ change: (inout CSwapSettings) -> Void) throws {
-        var settings = load()
-        change(&settings)
         try seats.ensureRoot()
-        try JSONEncoder().encode(settings).write(to: url, options: .atomic)
+        try FileLock(url: seats.lockURL).withLock {
+            var settings = try SafeFile.decode(CSwapSettings.self, from: url) ?? CSwapSettings()
+            change(&settings)
+            try SafeFile.write(JSONEncoder().encode(settings), to: url)
+        }
     }
 }

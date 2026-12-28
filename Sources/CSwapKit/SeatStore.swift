@@ -288,6 +288,30 @@ public struct SeatStore: Sendable {
         try Data((arguments.joined(separator: "\n") + "\n").utf8).write(to: file, options: .atomic)
     }
 
+    /// Notes that `sessionID` was moved to `seat`, for its next start there.
+    func noteMove(of sessionID: String, to seat: Seat) throws {
+        guard let file = moveNote(sessionID) else { return }
+        try fileManager.createDirectory(at: handoffDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        for old in (try? fileManager.contentsOfDirectory(at: handoffDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let written = try? old.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let written, Date().timeIntervalSince(written) > 24 * 3600 { try? fileManager.removeItem(at: old) }
+        }
+        try Data(seat.slug.utf8).write(to: file, options: .atomic)
+    }
+
+    /// Whether `sessionID` was just moved to `seat`; true once per move.
+    func takeMove(of sessionID: String, to seat: Seat) -> Bool {
+        guard let file = moveNote(sessionID), readSlug(at: file) == seat.slug else { return false }
+        let written = (try? fileManager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        try? fileManager.removeItem(at: file)
+        return written.map { Date().timeIntervalSince($0) < 600 } ?? false
+    }
+
+    private func moveNote(_ sessionID: String) -> URL? {
+        guard SessionID.isValid(sessionID) else { return nil }
+        return handoffDirectory.appendingPathComponent("moved-\(sessionID)")
+    }
+
     // MARK: - /swap command
 
     public var swapCommandURL: URL {

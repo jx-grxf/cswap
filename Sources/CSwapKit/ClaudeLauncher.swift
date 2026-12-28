@@ -33,7 +33,6 @@ public enum ClaudeLauncher {
         return nil
     }
 
-    /// Environment for a process running in `seat`.
     /// Variables Claude Code sets for the processes it spawns. A session
     /// started from inside another one (as `/swap` does) must not inherit
     /// them: `CLAUDE_CODE_CHILD_SESSION` alone switches transcript saving
@@ -46,6 +45,10 @@ public enum ClaudeLauncher {
         "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR",
     ]
 
+    /// Turns off Claude Code's "This session belongs to another account".
+    static let accountDialogSwitch = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+
+    /// Environment for a process running in `seat`.
     public static func environment(for seat: Seat, base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
         var env = base
         for marker in sessionMarkers { env.removeValue(forKey: marker) }
@@ -57,6 +60,22 @@ public enum ClaudeLauncher {
         return env
     }
 
+    /// Resuming a session that `/swap` or Move just handed to this seat is
+    /// the point of the move, so only that start skips Claude Code's
+    /// question. Decided here and not in the shell script, because terminals
+    /// opened before an update keep the old script.
+    static func launchEnvironment(
+        seat: Seat, arguments: [String], store: SeatStore = SeatStore(),
+        base: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
+        var env = environment(for: seat, base: base)
+        if let index = arguments.firstIndex(of: "--resume"), arguments.indices.contains(index + 1),
+           store.takeMove(of: arguments[index + 1], to: seat) {
+            env[accountDialogSwitch] = "1"
+        }
+        return env
+    }
+
     /// Runs `claude` in `seat` as a child that shares this process's
     /// terminal, and waits for it. Foundation's `Process` would start it in
     /// its own process group, where an interactive TUI can't read the
@@ -64,7 +83,7 @@ public enum ClaudeLauncher {
     @discardableResult
     public static func run(seat: Seat, arguments: [String]) throws -> Int32 {
         guard let claude = claudeExecutable() else { throw NotFound() }
-        let env = environment(for: seat).map { "\($0.key)=\($0.value)" }
+        let env = launchEnvironment(seat: seat, arguments: arguments).map { "\($0.key)=\($0.value)" }
         let argv = ([claude] + arguments).map { strdup($0) } + [nil]
         let envp = env.map { strdup($0) } + [nil]
         defer {
@@ -95,7 +114,7 @@ public enum ClaudeLauncher {
     /// Replaces the current process with `claude` running in `seat`.
     public static func exec(seat: Seat, arguments: [String]) throws -> Never {
         guard let claude = claudeExecutable() else { throw NotFound() }
-        let env = environment(for: seat).map { "\($0.key)=\($0.value)" }
+        let env = launchEnvironment(seat: seat, arguments: arguments).map { "\($0.key)=\($0.value)" }
 
         let argv = ([claude] + arguments).map { strdup($0) } + [nil]
         let envp = env.map { strdup($0) } + [nil]

@@ -104,14 +104,14 @@ public struct UsageService: Sendable {
 
         func window(_ raw: Payload.Window?) -> UsageWindow? {
             guard let raw, let utilization = raw.utilization else { return nil }
-            return UsageWindow(utilization: utilization, resetsAt: raw.resetsAt.flatMap(Self.parseDate))
+            return UsageWindow(utilization: utilization, resetsAt: raw.resetsAt.flatMap(Timestamp.parse))
         }
 
         let scoped: [ScopedUsage] = (payload.limits ?? []).compactMap { limit in
             guard let name = limit.scope?.model?.displayName, let percent = limit.percent else { return nil }
             return ScopedUsage(
                 name: name,
-                window: UsageWindow(utilization: percent, resetsAt: limit.resetsAt.flatMap(Self.parseDate))
+                window: UsageWindow(utilization: percent, resetsAt: limit.resetsAt.flatMap(Timestamp.parse))
             )
         }
 
@@ -121,13 +121,5 @@ public struct UsageService: Sendable {
             scoped: scoped,
             fetchedAt: Date()
         )
-    }
-
-    private static func parseDate(_ string: String) -> Date? {
-        let withFractional = ISO8601DateFormatter()
-        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withFractional.date(from: string) { return date }
-        let plain = ISO8601DateFormatter()
-        return plain.date(from: string)
     }
 }
