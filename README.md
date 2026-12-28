@@ -9,7 +9,7 @@ Several Claude accounts on one Mac, all logged in at once. A menu bar app and th
 [![CI](https://github.com/jx-grxf/cswap/actions/workflows/ci.yml/badge.svg)](https://github.com/jx-grxf/cswap/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/jx-grxf/cswap?label=release)](https://github.com/jx-grxf/cswap/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-111111)
-![Swift](https://img.shields.io/badge/swift-5.9-orange)
+![Swift](https://img.shields.io/badge/swift-6-orange)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Download](https://github.com/jx-grxf/cswap/releases/latest) · [How it works](docs/how-it-works.md) · [Release notes](release-notes/) · [Contributing](CONTRIBUTING.md)
@@ -31,6 +31,8 @@ Several Claude accounts on one Mac, all logged in at once. A menu bar app and th
 - Settings, skills, plugins, hooks, agents, commands, memory and transcripts are shared with your normal `~/.claude`. User MCP servers and per-project trust follow every account.
 - `/swap` inside a running session resumes the same conversation with another account, in the same tab. It works when the current account is already out of quota.
 - `cswap use work` or a click in the menu sets the account new `claude` sessions start with. When it hits its 5-hour or weekly limit, new sessions move to the account with the most quota left and come back once the default has room again. `cswap <name>` starts another account once without changing the default.
+- `cswap folder set work ~/Work` gives a folder its own account: plain `claude` in it, or anywhere below, starts `work`.
+- When a session stops at a limit, the menu and the dashboard can offer to continue it with the account that has the most room. This needs a Claude Code hook and stays off until you turn it on.
 
 **Claude Desktop**
 
@@ -41,9 +43,10 @@ Several Claude accounts on one Mac, all logged in at once. A menu bar app and th
 **Statistics**
 
 - Tokens, replies, sessions, active days, streaks and an activity heatmap per account and for all accounts together, in the menu bar app and with `cswap stats`.
-- Split by model, by token type (input, output, cache read and write) and by app: Claude Code CLI, Claude Desktop, T3 Code, Agent SDK.
+- Fresh tokens (input and output) and cache tokens are shown apart.
+- Split by model and by app: Claude Code CLI, Claude Desktop, T3 Code, Agent SDK.
 - An estimate of what the tokens would cost at API list prices, from the [LiteLLM price list](https://github.com/BerriAI/litellm), fetched at most once a day. Without it, costs are left out.
-- Usage is tied to the account it ran on: by the account's prompt history, by Claude Desktop's login for sessions Desktop started, and by the provider's config folder for sessions T3 Code started. Each reply counts once, so the numbers are lower than Claude Code's `/stats` (see [How it works](docs/how-it-works.md#statistics)).
+- Usage is tied to the account it ran on: by the owner Claude Code records in newer transcripts, and for older ones by prompt history, Claude Desktop's login and T3 Code's config folder. [How it works](docs/how-it-works.md#statistics) has the details.
 - Read locally from the transcripts and kept in `~/.cswap/.stats`, so history stays after Claude Code deletes old transcripts. Usage whose transcripts were deleted before CSwap saw them is estimated from Claude Code's `/stats` cache and shown separately.
 
 **Menu bar**
@@ -69,7 +72,7 @@ CSwap never writes, refreshes or copies a login. It reads the current access tok
    Setup links `cswap` into `~/.local/bin`, adds one line to your shell startup file, installs the `/swap` command into `~/.claude/commands` and walks you through logging in your accounts.
 4. Open a new terminal tab so the shell picks up the change.
 
-**Requirements:** macOS 14 or later, [Claude Code](https://code.claude.com) installed, zsh or bash (including the bash 3.2 macOS ships). New windows open in Ghostty when it is installed, Terminal.app otherwise.
+**Requirements:** macOS 14 or later on Apple silicon or Intel, [Claude Code](https://code.claude.com) installed, zsh or bash (including the bash 3.2 macOS ships). New windows open in Ghostty when it is installed, Terminal.app otherwise.
 
 ### Upgrading from Claude Swap Bar 1.x
 
@@ -85,10 +88,10 @@ cswap add work --email you@company.com
 
 This creates the account and opens Claude Code's login screen. The browser authorizes whichever claude.ai account it is signed in to, so switch accounts there first or paste the link into a private window. `cswap` warns when the login doesn't match `--email`.
 
-Then run `cswap` without arguments to see every account:
+`cswap` without arguments opens a dashboard with your accounts, running sessions, statistics and settings. Press `?` there for the keys. `cswap list` prints the accounts:
 
 ```text
-$ cswap
+$ cswap list
   main     you@example.com Pro
            5h ████░░░░░░░░░░░░░░░░  18%  resets in 3h 54m
            7d █████████████████░░░  83%  resets in 2d 7h
@@ -103,30 +106,33 @@ The dot marks the account plain `claude` starts. That is the default, or the acc
 
 | Command | What it does |
 |---|---|
-| `cswap` | Show every account with its usage |
+| `cswap` | Open the dashboard; prints the list when piped |
+| `cswap list` | Print every account with its limits |
 | `cswap work [args…]` | Start Claude Code with the `work` account; arguments pass through to `claude` |
 | `cswap work --bp` | Same, with `--dangerously-skip-permissions` |
-| `claude [args…]` | Start the default account |
+| `claude [args…]` | Start the folder's account, or the default |
 | `cswap add <name> [--email a]` | Create an account and log it in |
 | `cswap login <name>` | Log an account in again |
 | `cswap default [name]` | Show or set the account plain `claude` starts |
 | `cswap use <name>` | Same as `cswap default <name>` |
 | `cswap best` | Make the account with the most quota left the default |
 | `cswap remove <name>` | Delete an account and its login; shared data stays |
+| `cswap folder [set <account> [path] \| unset [path]]` | Show, set or remove the account of a folder |
 | `/swap [account]` | Inside a session: continue it with another account |
 | `cswap sessions` | List running sessions per account |
-| `cswap stats [name]` | Tokens, sessions and cost per account; ←/→ switches account, Tab the page, 1/2/3 the range |
+| `cswap stats [name]` | Open the dashboard on tokens, sessions and cost |
 | `cswap stats --7d \| --30d` | Same for the last 7 or 30 days |
-| `cswap stats --plain \| --json` | Print once instead of the interactive view |
+| `cswap stats --plain \| --json` | Print once |
 | `cswap desktop` | Show each account's Claude Desktop window |
 | `cswap desktop <name> [--quit]` | Open, or quit, Claude Desktop with that account |
 | `cswap move <name> --pid <pid>` | Move a running session from outside it |
 | `cswap setup` | One-time guided setup; safe to run again |
+| `cswap config [key] [value]` | Show or change the settings shared with the app |
 | `cswap doctor` | Check the setup and every account |
 | `cswap sync` | Re-link shared settings, skills and memory |
 | `cswap version` | Print the version |
 
-`/swap` without an account continues on the default account, or, if the session already runs there, on the logged-in account with the most quota left.
+`/swap` without an account continues on the default account while it has room, otherwise on the logged-in account with the most quota left. When all of them are full, it says which one has room first.
 
 > [!IMPORTANT]
 > Don't use `/login` inside a session to change accounts. It replaces the login of the account that session belongs to. Use `/swap`.
@@ -162,7 +168,8 @@ git clone https://github.com/jx-grxf/cswap.git
 cd cswap
 swift build                          # compile everything
 ./script/build_and_run.sh            # build CSwap.app and launch it
-./build-app.sh                       # ad-hoc signed; set SIGN_IDENTITY for Developer ID
+swift test                           # run the tests
+./build-app.sh                       # universal, ad-hoc signed; set SIGN_IDENTITY for Developer ID
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the layout, testing without touching your real accounts, and the release process. Issues and pull requests are welcome.

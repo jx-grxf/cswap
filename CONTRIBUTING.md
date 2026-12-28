@@ -10,19 +10,27 @@ CSwap is a Swift Package with three targets:
 Sources/
 ├── CSwapKit/                  # Shared core; never writes a credential
 │   ├── Seat.swift             # One account ("seat"): folder, Keychain item name, running sessions
-│   ├── SeatStore.swift        # Create/remove/list accounts, shared symlinks, .claude.json merge, default
+│   ├── SeatStore.swift / SeatSync.swift  # Create/remove/list accounts, shared symlinks, .claude.json merge, default
+│   ├── Account.swift / AccountLoader.swift  # What app and dashboard show for one account
+│   ├── AccountPicker.swift    # The only rule for which account has room
+│   ├── CSwapSettings.swift / FolderBindings.swift  # Settings shared by app and CLI
+│   ├── LimitHook.swift / LimitEvents.swift  # Sessions that stopped at a limit
+│   ├── SafeFile.swift / Subprocess.swift  # Files of the user, other programs
 │   ├── DesktopProfiles.swift  # One Claude Desktop data folder and window per account
 │   ├── ShellIntegration.swift # zsh/bash script, startup-file lines, migration
 │   ├── SessionMover.swift     # /swap and Move: end a session, resume it in another account
 │   ├── SeatCredentialReader.swift  # Read-only login access, advisory lock
-│   ├── SeatUsage.swift / UsageService.swift / UsageSnapshot.swift  # Usage fetch and shared cache
-│   ├── StatsStore.swift       # Reads transcripts, assigns replies to accounts, keeps ~/.cswap/.stats
-│   ├── SessionOwners.swift    # Session → account from Claude Desktop and T3 Code records (read-only)
+│   ├── UsageRefresher.swift / SeatUsage.swift / UsageService.swift  # Usage fetch, back-off, shared cache
+│   ├── TranscriptScanner.swift / StatsStore.swift / StatsCache.swift  # Reads transcripts, keeps ~/.cswap/.stats
+│   ├── StatsAttribution.swift / SessionOwners.swift  # Which account a reply belongs to (read-only)
 │   ├── StatsReport.swift / StatsModels.swift  # Figures per account and range, formatting
 │   ├── ModelPricing.swift     # LiteLLM price list, cached for a day
 │   ├── ClaudeLauncher.swift   # Starts `claude` in an account
 │   └── TerminalLauncher.swift # New terminal windows (Ghostty or Terminal.app)
 ├── cswap/                     # The command-line tool, bundled at CSwap.app/Contents/MacOS/cswap
+│   ├── Commands/              # One file per topic
+│   ├── Dashboard/             # State, keys and views of `cswap` without arguments
+│   └── Terminal/              # Raw mode, key decoding, drawing
 └── CSwapBar/                  # The menu bar app (MenuBarExtra, LSUIElement)
     ├── Services/              # AppState, file watcher, Sparkle updates
     ├── Settings/              # Settings window
@@ -36,6 +44,7 @@ Sparkle is the only third-party dependency and stays pinned exactly in `Package.
 
 ```sh
 swift build                          # compile everything
+swift test                           # run the tests
 ./script/build_and_run.sh            # build CSwap.app and launch it
 ./script/build_and_run.sh --verify   # build, launch, check it stays up
 ./script/build_and_run.sh --logs     # launch and stream the app's logs
@@ -79,7 +88,7 @@ Each release needs reviewed notes committed before its tag:
 
 1. Set `VERSION` to `X.Y.Z` (or `X.Y.Z-beta.N`).
 2. Write `release-notes/vX.Y.Z.md`; the file name must match the tag.
-3. Run the build and signing checks above.
+3. Run the tests and the build and signing checks above.
 4. Commit, then push a signed, annotated `vX.Y.Z` tag.
 
 The release workflow builds, signs with Developer ID, notarizes, staples and publishes `CSwap-X.Y.Z.zip` plus a signed Sparkle `appcast.xml`. Every release also updates the moving `beta` feed, so beta users get newer stable versions too. It needs these repository settings:
