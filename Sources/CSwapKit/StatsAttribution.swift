@@ -24,6 +24,18 @@ struct HistoryIndex {
         }
         for key in prompts.keys { prompts[key]?.sort { $0.date < $1.date } }
     }
+
+    /// A removed account takes its history along. What earlier scans made of
+    /// it stands in for the prompts that are gone.
+    mutating func remember(_ spans: [SessionSpan]) {
+        for span in spans {
+            guard let slug = span.bucket.seatSlug else { continue }
+            var known = prompts[span.id] ?? []
+            guard !known.contains(where: { $0.slug == slug }) else { continue }
+            known.insert((span.first, slug), at: known.firstIndex { $0.date > span.first } ?? known.endIndex)
+            prompts[span.id] = known
+        }
+    }
 }
 
 /// Decides which account a reply belongs to, best evidence first:
@@ -39,6 +51,8 @@ struct HistoryIndex {
 ///    anyone.
 /// 4. The seat whose history holds the latest prompt, then the config
 ///    directory an app (T3 Code, a live session record) started it with.
+/// 5. For an account that no seat is logged in to any more, the seat that
+///    used it at about the same time.
 struct Attribution {
     var owners: [String: [OwnerChange]] = [:]
     /// claude.ai account id → seats logged in to it.
@@ -47,6 +61,8 @@ struct Attribution {
     var accountOwners: [String: String] = [:]
     var configOwners: [String: String] = [:]
     var cutoff: Date?
+    /// claude.ai account id → where its sessions were typed, by date.
+    private var usedIn: [String: [(date: Date, slug: String)]] = [:]
 
     /// A reply arrives after its prompt; the slack covers clock rounding
     /// between the two files.
@@ -64,6 +80,10 @@ struct Attribution {
         accountOwners = cache.accountOwners
         configOwners = cache.configOwners
         cutoff = cache.cutoff
+        for (session, changes) in owners where accountSeats[changes[0].account] == nil {
+            guard let prompt = history.prompts[session]?.first else { continue }
+            usedIn[changes[0].account, default: []].append(prompt)
+        }
     }
 
     func bucket(session: String, at date: Date, source: String?) -> StatsBucket {
@@ -76,7 +96,13 @@ struct Attribution {
         if source == "claude-desktop", let slug = accountOwners[session] { return .seat(slug) }
         if let cutoff, date < cutoff { return .beforeSeats }
         if let slug = (latest ?? prompts.first)?.slug ?? configOwners[session] { return .seat(slug) }
-        return .unassigned
+        return formerSeat(of: session, at: date).map(StatsBucket.seat) ?? .unassigned
+    }
+
+    private func formerSeat(of session: String, at date: Date) -> String? {
+        guard let account = owners[session]?.first?.account else { return nil }
+        let nearest = usedIn[account]?.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+        return nearest.flatMap { abs($0.date.timeIntervalSince(date)) < 30 * 24 * 3600 ? $0.slug : nil }
     }
 
     /// Subagents write to files of their own without owner lines, but under

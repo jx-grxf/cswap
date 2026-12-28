@@ -11,6 +11,8 @@ import Foundation
 /// the bytes appended since the last one.
 public struct StatsStore: Sendable {
     public let seats: SeatStore
+    /// Nil follows the Mac.
+    var timeZone: TimeZone?
 
     public init(seats: SeatStore = SeatStore()) {
         self.seats = seats
@@ -46,6 +48,9 @@ public struct StatsStore: Sendable {
         }
         cache.accountSeats.merge(accountSeats) { _, new in new }
 
+        var history = HistoryIndex(seats: seatList)
+        history.remember(cache.files.values.flatMap(\.sessions))
+
         let jobs = TranscriptScanner.jobs(seats: seats, seatList: seatList, cache: cache)
         let parts = TranscriptScanner.read(jobs)
         // Owners of all files first: a subagent's file comes before its session's.
@@ -57,8 +62,8 @@ public struct StatsStore: Sendable {
             cache.files[job.path] = state
         }
 
-        let attribution = Attribution(cache: cache, history: HistoryIndex(seats: seatList))
-        let days = DayNames()
+        let attribution = Attribution(cache: cache, history: history)
+        let days = DayNames(timeZone: timeZone ?? .current)
         var seen = Set<UInt64>()
         for state in cache.files.values { seen.formUnion(state.hashList) }
         for (job, part) in zip(jobs, parts) {
@@ -83,7 +88,7 @@ public struct StatsStore: Sendable {
     // MARK: - Snapshot
 
     private func snapshot(from cache: StatsCache, updatedAt: Date) -> StatsSnapshot {
-        let days = DayNames()
+        let days = DayNames(timeZone: timeZone ?? .current)
         var rows: [RowKey: UsageRow] = [:]
         var spans: [SpanKey: SessionSpan] = [:]
         for state in cache.files.values {
