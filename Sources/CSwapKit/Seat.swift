@@ -18,7 +18,9 @@ public struct Seat: Identifiable, Hashable, Sendable {
 
     public init(slug: String, configDir: URL) {
         self.slug = slug
-        self.configDir = configDir.standardizedFileURL
+        // Foundation adds a trailing slash only when the folder exists, which
+        // would make a new seat differ from the same one listed later.
+        self.configDir = URL(fileURLWithPath: configDir.standardizedFileURL.path, isDirectory: true)
     }
 
     /// `CLAUDE_CONFIG_DIR` value for this seat, or nil for `main`.
@@ -49,10 +51,16 @@ public struct Seat: Identifiable, Hashable, Sendable {
         return "Claude Code-credentials-\(hex.prefix(8))"
     }
 
-    /// Slugs become directory names and CLI arguments, so keep them boring.
+    /// Rule for a new account's name.
     public static func isValidSlug(_ slug: String) -> Bool {
         // A name like `desktop` would be shadowed by the subcommand.
-        guard (1...32).contains(slug.count), slug != mainSlug, !CLICommands.names.contains(slug) else { return false }
+        isSeatFolderName(slug) && !CLICommands.names.contains(slug)
+    }
+
+    /// Slugs become directory names and CLI arguments, so keep them boring.
+    /// An existing seat may carry a name that only later became a command.
+    static func isSeatFolderName(_ slug: String) -> Bool {
+        guard (1...32).contains(slug.count), slug != mainSlug else { return false }
         guard let first = slug.unicodeScalars.first, CharacterSet.lowercaseLetters.contains(first) else {
             return false
         }

@@ -84,7 +84,7 @@ public struct DesktopProfileStore: Sendable {
         let entries = (try? fileManager.contentsOfDirectory(atPath: supportDirectory.path)) ?? []
         for name in entries.sorted() where name.hasPrefix(Self.folderPrefix) {
             let slug = String(name.dropFirst(Self.folderPrefix.count))
-            guard slug == Seat.mainSlug || Seat.isValidSlug(slug) else { continue }
+            guard slug == Seat.mainSlug || Seat.isSeatFolderName(slug) else { continue }
             folders.append((supportDirectory.appendingPathComponent(name), slug))
         }
 
