@@ -68,7 +68,7 @@ struct AccountRow: View {
             Button(action: toggle) {
                 HStack(spacing: Theme.Space.s) {
                     title
-                    Spacer(minLength: Theme.Space.xs)
+                    Spacer(minLength: 0)
                     summary(status)
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
@@ -106,34 +106,43 @@ struct AccountRow: View {
         .accessibilityLabel("Use \(app.names.name(item.account)) for new sessions")
     }
 
+    @ViewBuilder
     private var title: some View {
-        let account = item.account
+        if let email = app.names.email(item.account) {
+            NameWithDetail {
+                nameAndState
+            } detail: {
+                Text(email)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .truncationMode(.middle)
+            }
+        } else {
+            nameAndState.lineLimit(1)
+        }
+    }
+
+    private var nameAndState: some View {
+        let sessions = item.account.sessions.count
         return HStack(spacing: 6) {
-            Text(app.names.name(account))
+            Text(app.names.name(item.account))
                 .fontWeight(.medium)
-                .layoutPriority(1)
-            if !account.sessions.isEmpty {
-                Label("\(account.sessions.count)", systemImage: "terminal")
+                .truncationMode(.middle)
+            if sessions > 0 {
+                Label("\(sessions)", systemImage: "terminal")
                     .labelStyle(TightLabelStyle())
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .help(account.sessions.count == 1 ? "1 running session" : "\(account.sessions.count) running sessions")
-                    .layoutPriority(1)
+                    .fixedSize()
+                    .help(sessions == 1 ? "1 running session" : "\(sessions) running sessions")
             }
             if hasWarning {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
-                    .help("Needs a look")
-            }
-            if let email = app.names.email(account) {
-                Text(email)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .help("Open for details")
             }
         }
-        .lineLimit(1)
-        .truncationMode(.middle)
     }
 
     private var hasWarning: Bool {

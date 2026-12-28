@@ -111,16 +111,18 @@ private struct SessionRow: View {
             Image(systemName: session.isBusy ? "ellipsis.circle.fill" : "pause.circle")
                 .foregroundStyle(session.isBusy ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                 .accessibilityHidden(true)
-            Text(app.names.session(session))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(session.cwd.map { app.names.path($0, home: app.seats.home) } ?? "")
-            if let folder {
-                Text(folder)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            Group {
+                if let folder {
+                    NameWithDetail {
+                        Text(app.names.session(session))
+                    } detail: {
+                        Text(folder).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(app.names.session(session)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            Spacer(minLength: Theme.Space.xs)
+            .help(session.cwd.map { app.names.path($0, home: app.seats.home) } ?? "")
             Text(session.isBusy ? "Working" : "Waiting")
                 .font(.caption)
                 .foregroundStyle(.secondary)

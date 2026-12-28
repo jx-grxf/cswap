@@ -186,6 +186,25 @@ struct TightLabelStyle: LabelStyle {
     }
 }
 
+/// A name and a detail behind it. The name goes first; a detail that would
+/// shrink to a letter or two is left out.
+struct NameWithDetail<Name: View, Detail: View>: View {
+    @ViewBuilder let name: Name
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                name.layoutPriority(1)
+                detail.frame(minWidth: 64, idealWidth: 64, maxWidth: .infinity, alignment: .leading)
+            }
+            name
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct AccountAvatar: View {
     let name: String
     var isActive = false

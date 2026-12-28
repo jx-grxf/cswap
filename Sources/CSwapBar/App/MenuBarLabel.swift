@@ -8,18 +8,18 @@ struct MenuBarLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(nsImage: MenuBarIcon.statusIcon)
-            if !app.limits.pending.isEmpty {
-                Image(systemName: "hourglass")
-                    .accessibilityLabel("A session is waiting at its limit")
-            }
+            if !app.limits.pending.isEmpty { Image(systemName: "hourglass") }
             if let text = Self.text(app) {
                 Text(text)
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("CSwap")
-        .accessibilityValue(Self.text(app) ?? "")
+        .accessibilityValue(
+            [Self.text(app), app.limits.pending.isEmpty ? nil : "A session is waiting at its limit"]
+                .compactMap { $0 }.joined(separator: ", ")
+        )
     }
 
     static func text(_ app: AppModel) -> String? {
