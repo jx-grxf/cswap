@@ -349,10 +349,13 @@ struct AccountRowView: View {
             // Stale numbers stay visible; the note says how old they are and
             // why they aren't updating.
             if let problem {
-                Label(problemText(problem), systemImage: problem == .idle ? "moon.zzz" : "clock.arrow.circlepath")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                // "Updated 5 minutes ago" has to follow the clock.
+                TimelineView(.everyMinute) { _ in
+                    Label(problemText(problem), systemImage: problem == .idle ? "moon.zzz" : "clock.arrow.circlepath")
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
             } else if usage == nil {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)

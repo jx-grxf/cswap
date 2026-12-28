@@ -7,6 +7,12 @@ struct UsageBarView: View {
     let window: UsageWindow
 
     var body: some View {
+        TimelineView(.everyMinute) { _ in
+            meter
+        }
+    }
+
+    private var meter: some View {
         HStack(spacing: Theme.s2) {
             Text(label)
                 .font(.caption2.weight(.semibold))
