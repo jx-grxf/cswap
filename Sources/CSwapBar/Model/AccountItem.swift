@@ -39,7 +39,7 @@ enum AccountStatus: Equatable {
             let blocking = Self.windows(usage, policy: policy).filter { $0.window.currentUtilization >= policy.threshold }
             // Room comes back once the last full window has reset.
             let last = blocking.max { ($0.window.resetsAt ?? .distantPast) < ($1.window.resetsAt ?? .distantPast) }
-            self = .full(limit: last?.name ?? "limit", until: last?.window.resetsAt)
+            self = .full(limit: last?.name ?? "limit", until: AccountPicker.roomReturns(usage, policy: policy))
             return
         }
         switch problem {

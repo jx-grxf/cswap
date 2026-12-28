@@ -27,8 +27,7 @@ let package = Package(
             resources: [
                 .copy("Resources/AppLogo.png"),
                 .copy("Resources/StatusIcon.svg"),
-            ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            ]
         ),
         .testTarget(
             name: "CSwapKitTests",

@@ -220,7 +220,7 @@ private struct StatsPageView: View {
     private var notes: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("How this is counted").font(.callout.weight(.semibold)).foregroundStyle(.primary)
-            Text("Every reply counts once. Claude Code's /stats adds up each line of a reply and shows the shared transcripts in every account, so its numbers are higher.")
+            Text("Every reply counts once. Claude Code's /stats counts the shared transcripts in every account, so each account there shows the numbers of all.")
             Text("A reply belongs to the account it ran with, also when the session moved in between.")
             if report.accounts.contains(where: { $0.bucket == .deletedTranscripts && $0.tokens.total > 0 }) {
                 Text("Deleted transcripts are an estimate from Claude Code's own daily totals.")

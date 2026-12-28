@@ -16,7 +16,7 @@ Several Claude accounts on one Mac, all logged in at once. A menu bar app and th
 
 <br>
 
-<img src="docs/screenshot.png" alt="CSwap menu with three accounts, their 5-hour and weekly usage, a Claude Desktop window per account and a running session" width="440">
+<img src="docs/screenshot.png" alt="CSwap menu: the active account with its 5-hour and weekly limit and two running sessions, below it the other accounts" width="420">
 
 </div>
 
@@ -139,14 +139,25 @@ The dot marks the account plain `claude` starts. That is the default, or the acc
 
 ## Using the menu bar app
 
-Click the gauge icon to open the menu.
+Click the gauge icon to open the menu. The account new sessions use is on top with its limits and running sessions. Click one of the others to expand it.
 
-- **Click an account** to make it the default for new sessions. **Best Quota** picks the account with the most quota left.
-- The **terminal** button opens Claude Code with that account, the **window** button opens Claude Desktop with it. The first time, Desktop opens on its login screen; sign in there with that account.
-- **Right-click an account** to log it in again, show its folders, quit its Desktop window or remove it.
-- **Move to …** next to a running session continues it on another account.
-- **Statistics** (chart icon) opens usage per account: all accounts or one in the sidebar, the range in the toolbar.
-- **Settings** (gear icon) sets the refresh interval, the automatic default switch, Claude Desktop, launch at login, the menu bar label and the update channel.
+- **Use for New Sessions** makes an account the default. **Best Quota** picks the one with the most room.
+- **New Session** opens Claude Code with that account in a terminal, **Claude Desktop** opens its Desktop window. The first time, Desktop opens on its login screen; sign in there with that account.
+- **Move** next to a running session continues it on another account.
+- The **…** button has the rest: log in again, show the folder, quit the Desktop window, remove the account.
+- **+** adds an account in three steps: name, login, and what to do with it first.
+- **Statistics** opens usage per account and for all of them together.
+- The **eye** hides email addresses and account names, for screenshots.
+
+**Settings** has these pages:
+
+| Page | What you set there |
+|---|---|
+| General | Switching at the limit, the percentage that counts as full, the model that matters, offers for stopped sessions, launch at login |
+| Accounts | Every account with its login, Desktop window and folders |
+| Folders | Folders that start an account of their own |
+| Menu Bar | What is shown next to the icon |
+| Updates | Update channel and automatic checks |
 
 > [!IMPORTANT]
 > With more than one Desktop window open, the Claude icon in the Dock only brings an existing window to the front. Open the account you want from CSwap.

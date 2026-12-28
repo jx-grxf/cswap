@@ -32,10 +32,13 @@ Sources/
 │   ├── Dashboard/             # State, keys and views of `cswap` without arguments
 │   └── Terminal/              # Raw mode, key decoding, drawing
 └── CSwapBar/                  # The menu bar app (MenuBarExtra, LSUIElement)
-    ├── Services/              # AppState, file watcher, Sparkle updates
-    ├── Settings/              # Settings window
-    ├── Stats/                 # Statistics window, heatmap and charts
-    └── Views/                 # Popover, account rows, add-account sheet
+    ├── App/                   # Entry point, windows, menu bar label
+    ├── Model/                 # Observable state, file watcher, updates, notifications
+    ├── Design/                # Tokens, glass with its fallback, shared components
+    ├── Menu/                  # The menu and its account rows
+    ├── AddAccount/            # Name, login, first steps
+    ├── Statistics/            # Statistics window, heatmap and charts
+    └── Settings/              # One file per page
 ```
 
 Sparkle is the only third-party dependency and stays pinned exactly in `Package.swift` and `Package.resolved`.

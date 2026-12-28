@@ -56,7 +56,7 @@ struct StatsFigures {
 /// The figures as text, for the dashboard and for `cswap stats --plain`.
 enum StatsText {
     static let freshNote = "Fresh tokens are input and output. Cache tokens are context Claude Code stores and reads again."
-    static let dedupeNote = "Each reply counts once. Claude Code's /stats counts one per content block, and each account there sees the shared transcripts of all."
+    static let dedupeNote = "Each reply counts once. Claude Code's /stats counts the shared transcripts in every account, so each account there shows the numbers of all."
 
     static func plain(_ figures: StatsFigures, width: Int = 100) -> [StyledLine] {
         let report = figures.report
