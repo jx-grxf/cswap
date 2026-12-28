@@ -158,12 +158,12 @@ final class Terminal {
 /// State the signal handlers need. A handler may only make calls that are
 /// safe there: `write`, `tcsetattr`, `signal` and `kill`.
 private enum TerminalRestore {
-    static var original = termios()
-    static var active = false
-    static var pipe: Int32 = -1
+    nonisolated(unsafe) static var original = termios()
+    nonisolated(unsafe) static var active = false
+    nonisolated(unsafe) static var pipe: Int32 = -1
 
     private static let reset = Array("\u{1B}[?2004l\u{1B}[?7h\u{1B}[0m\u{1B}[?25h\u{1B}[?1049l".utf8)
-    private static let resetBytes: UnsafeMutableBufferPointer<UInt8> = {
+    nonisolated(unsafe) private static let resetBytes: UnsafeMutableBufferPointer<UInt8> = {
         let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: reset.count)
         _ = buffer.initialize(from: reset)
         return buffer

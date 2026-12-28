@@ -66,6 +66,21 @@ struct SessionMoverTests {
         }
     }
 
+    @Test func namesTheAccountThatHasRoomFirst() throws {
+        var readings = usage(["main": 100, "client": 100, "spare": 100])
+        for (slug, hours) in ["main": 5.0, "client": 2, "spare": 30] {
+            readings[slug]?.fiveHour = UsageWindow(utilization: 100, resetsAt: Date(timeIntervalSinceNow: hours * 3600))
+        }
+        // Its weekly limit is full for longer than the 5-hour one.
+        readings["client"]?.sevenDay = UsageWindow(utilization: 100, resetsAt: Date(timeIntervalSinceNow: 90 * 3600))
+        do {
+            _ = try mover().target(named: nil, usage: readings)
+            Issue.record("expected an error")
+        } catch let SessionMover.MoveError.allAtLimit(next, _) {
+            #expect(next == "main")
+        }
+    }
+
     @Test func sameLoginIsNoTarget() throws {
         try logIn("main", as: "WORK@example.com")
         #expect(try mover().target(named: nil, usage: usage(["client": 80, "spare": 70])).slug == "spare")

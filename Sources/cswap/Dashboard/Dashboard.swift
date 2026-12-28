@@ -123,7 +123,7 @@ final class Dashboard {
     // MARK: - Background work
 
     /// Runs `work` off this thread, then `finish` on it.
-    func background<T>(_ work: @escaping () -> T, then finish: @escaping (Dashboard, T) -> Void) {
+    func background<T: Sendable>(_ work: @escaping @Sendable () -> T, then finish: @escaping @Sendable (Dashboard, T) -> Void) {
         let mailbox = mailbox
         DispatchQueue.global(qos: .userInitiated).async {
             let result = work()

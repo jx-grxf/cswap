@@ -43,7 +43,7 @@ struct LaunchRequest {
         guard let selector = words.first else { throw Failure("Usage: cswap run --default|<name> [-- claude args…]") }
         var rest = Array(words.dropFirst())
         if rest.first == "--" { rest.removeFirst() }
-        seat = selector == "--default" ? KitAdditions.seatForCurrentFolder(CSwapCLI.store) : try CSwapCLI.requireSeat(selector)
+        seat = selector == "--default" ? CSwapCLI.store.seat(startingIn: URL(fileURLWithPath: FileManager.default.currentDirectoryPath)).seat : try CSwapCLI.requireSeat(selector)
         arguments = rest
     }
 }

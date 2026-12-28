@@ -29,6 +29,18 @@ public enum AccountPicker {
         headroom(usage, policy: policy).map { $0 <= 100 - policy.threshold } ?? false
     }
 
+    /// When a full account has room again: once the last of its full limits
+    /// has reset. Nil when it isn't full or a reset time is missing.
+    public static func roomReturns(_ usage: UsageSnapshot?, policy: LimitPolicy = LimitPolicy()) -> Date? {
+        guard let usage, isExhausted(usage, policy: policy) else { return nil }
+        var windows = [usage.fiveHour, usage.sevenDay].compactMap { $0 }
+        if let model = policy.model {
+            windows += usage.scoped.filter { $0.name.caseInsensitiveCompare(model) == .orderedSame }.map(\.window)
+        }
+        let resets = windows.filter { $0.currentUtilization >= policy.threshold }.map(\.resetsAt)
+        return resets.contains(nil) ? nil : resets.compactMap { $0 }.max()
+    }
+
     /// The logged-in account with the most room. `current` and accounts that
     /// share its login are skipped.
     public static func best(

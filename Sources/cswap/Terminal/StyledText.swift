@@ -1,12 +1,18 @@
 /// The theme's own 16 colors, so text stays readable on light and dark
 /// backgrounds. Each one has a meaning: green is active, yellow needs a look,
-/// red is full or failed, cyan is a figure.
+/// red is full or failed, cyan is a figure. Blue, magenta and the bright ones
+/// only tell accounts apart in a chart.
 enum Ink: UInt8 {
     case plain = 39
     case red = 31
     case green = 32
     case yellow = 33
+    case blue = 34
+    case magenta = 35
     case cyan = 36
+    case brightGreen = 92
+    case brightBlue = 94
+    case brightMagenta = 95
 }
 
 struct TextStyle: Equatable {

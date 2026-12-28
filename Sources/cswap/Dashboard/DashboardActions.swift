@@ -9,7 +9,7 @@ extension Dashboard {
     }
 
     /// One change at a time; keys stay responsive meanwhile.
-    private func perform<T>(_ activity: String, _ work: @escaping () throws -> T, then finish: @escaping (Dashboard, T) -> Void) {
+    private func perform<T: Sendable>(_ activity: String, _ work: @escaping @Sendable () throws -> T, then finish: @escaping @Sendable (Dashboard, T) -> Void) {
         guard state.activity == nil else { return warn("Wait for this to finish: \(state.activity ?? "")") }
         state.activity = activity
         background({ Result { try work() } }) { dashboard, result in

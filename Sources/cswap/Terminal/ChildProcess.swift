@@ -4,7 +4,8 @@ import Darwin
 /// foreground job.
 enum ChildProcess {
     /// Its process id while it runs, for the SIGTERM handler.
-    private static var running: pid_t = 0
+    /// A signal handler can take no lock; it only reads this one word.
+    nonisolated(unsafe) private static var running: pid_t = 0
 
     /// Returns the exit status, 128 plus the signal when one ended it.
     static func run(_ executable: String, arguments: [String], environment: [String: String]) throws -> Int32 {

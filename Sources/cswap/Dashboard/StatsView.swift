@@ -51,7 +51,7 @@ enum StatsView {
         case .overview:
             return StatsText.overview(figures) + [[]] + StatsText.heatmap(figures.freshByDay, width: width)
         case .daily:
-            return StatsText.daily(figures, width: width, height: max(6, min(20, height - 3)))
+            return StatsText.daily(figures, width: width, height: max(6, min(20, height - 4)))
         case .models:
             return StatsText.models(figures, width: width) + notes(StatsText.freshNote, width: width)
         case .accounts:

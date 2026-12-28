@@ -15,8 +15,7 @@ let package = Package(
         .executableTarget(
             name: "cswap",
             dependencies: ["CSwapKit"],
-            path: "Sources/cswap",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Sources/cswap"
         ),
         .executableTarget(
             name: "CSwapBar",

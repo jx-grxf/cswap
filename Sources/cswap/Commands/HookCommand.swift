@@ -1,3 +1,4 @@
+import CSwapKit
 import Darwin
 import Foundation
 
@@ -8,7 +9,7 @@ extension CSwapCLI {
         if args.first == "limit" {
             // Even a disk that hangs must not hold up the session.
             DispatchQueue.global().asyncAfter(deadline: .now() + 3) { _exit(0) }
-            KitAdditions.recordLimit(readHookInput(), environment: ProcessInfo.processInfo.environment, store: store)
+            _ = try? LimitEventStore(seats: store).record(hookInput: readHookInput(), environment: ProcessInfo.processInfo.environment)
         }
         exit(0)
     }

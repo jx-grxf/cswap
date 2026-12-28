@@ -15,7 +15,8 @@ public struct SessionMover: Sendable {
         case notLoggedIn(String)
         case sameAccount(String, String)
         case noOtherSeat
-        case allAtLimit
+        /// The account that has room first, and when.
+        case allAtLimit(next: String?, at: Date?)
         case windowDidNotOpen
 
         public var errorDescription: String? {
@@ -32,8 +33,11 @@ public struct SessionMover: Sendable {
                 return "\(slug) isn't logged in yet. Run: cswap login \(slug)"
             case .noOtherSeat:
                 return "There's no other logged-in account to move to. Add one with: cswap add <name>"
-            case .allAtLimit:
-                return "Every other account is at its limit too. To move anyway, name one: /swap <account>"
+            case let .allAtLimit(next, date):
+                let first = next.flatMap { name in
+                    date.map { " \(name) is the first with room again, \($0.formatted(.relative(presentation: .numeric)))." }
+                } ?? ""
+                return "Every other account is at its limit too.\(first) To move anyway, name one: /swap \(next ?? "<account>")"
             case .windowDidNotOpen:
                 return "No new terminal window opened, so the session was left running where it is."
             }
@@ -98,7 +102,12 @@ public struct SessionMover: Sendable {
         }
         if let best = AccountPicker.best(among: others, usage: readings, policy: policy) { return best.seat }
         // An account that never ran has no reading, and nothing used either.
-        guard let unknown = others.first(where: { readings[$0.id] == nil }) else { throw MoveError.allAtLimit }
+        guard let unknown = others.first(where: { readings[$0.id] == nil }) else {
+            let next = others
+                .compactMap { other in AccountPicker.roomReturns(readings[other.id], policy: policy).map { (other.id, $0) } }
+                .min { $0.1 < $1.1 }
+            throw MoveError.allAtLimit(next: next?.0, at: next?.1)
+        }
         return unknown.seat
     }
 

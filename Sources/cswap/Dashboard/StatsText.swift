@@ -18,6 +18,7 @@ struct StatsFigures {
 
     let report: StatsReport
     let freshByDay: [String: Int]
+    let freshByDayAndBucket: [String: [StatsBucket: Int]]
     let accounts: [Line]
     let models: [Line]
 
@@ -27,6 +28,10 @@ struct StatsFigures {
         freshByDay = snapshot.rows.reduce(into: [:]) { days, row in
             if case let .bucket(bucket) = selection, row.bucket != bucket { return }
             days[row.day, default: 0] += row.tokens.fresh
+        }
+        freshByDayAndBucket = snapshot.rows.reduce(into: [:]) { days, row in
+            if case let .bucket(bucket) = selection, row.bucket != bucket { return }
+            days[row.day, default: [:]][row.bucket, default: 0] += row.tokens.fresh
         }
         let everyone = Double(max(1, report.accounts.reduce(0) { $0 + $1.tokens.fresh }))
         accounts = report.accounts.filter { $0.tokens.total > 0 || $0.bucket.seatSlug != nil }.map { line in
@@ -230,32 +235,50 @@ enum StatsText {
     static func daily(_ figures: StatsFigures, width: Int, height: Int) -> [StyledLine] {
         let axisWidth = 8
         let available = max(10, width - axisWidth)
-        var points = figures.report.daily.map { (date: $0.date, value: figures.freshByDay[$0.day] ?? 0) }
+        var points = figures.report.daily.map { (date: $0.date, parts: figures.freshByDayAndBucket[$0.day] ?? [:]) }
         var unit = "day"
         if points.count > available {
             unit = "week"
             // Counted back from today, so only the oldest week can be short.
             points = stride(from: points.count, to: 0, by: -7).map { end in
                 let days = points[max(0, end - 7)..<end]
-                return (days.first!.date, days.reduce(0) { $0 + $1.value })
+                return (days.first!.date, days.reduce(into: [:]) { $0.merge($1.parts, uniquingKeysWith: +) })
             }.reversed().suffix(available)
         }
-        guard let peak = points.map(\.value).max(), peak > 0 else { return [[Span("No usage in this range.", .dim)]] }
+        let totals = points.map { $0.parts.values.reduce(0, +) }
+        guard let peak = totals.max(), peak > 0 else { return [[Span("No usage in this range.", .dim)]] }
 
+        let buckets = figures.report.accounts.map(\.bucket).filter { bucket in points.contains { ($0.parts[bucket] ?? 0) > 0 } }
+        let styles = barStyles(buckets)
         let column = max(1, min(4, available / points.count))
         let bar = column >= 3 ? column - 1 : column
         let eighths = ["", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
         var lines: [StyledLine] = [[Span("Fresh tokens per \(unit)", .bold)], []]
+        if buckets.count > 1 {
+            lines[1] = Array(buckets.map { [Span("■ ", styles[$0] ?? .figure), Span($0.title)] }.joined(separator: [Span("  ")]))
+            lines.append([])
+        }
         for row in (0..<height).reversed() {
             let label = row == height - 1 ? TokenFormat.compact(peak) : row == 0 ? "0" : ""
-            var text = ""
-            for point in points {
-                let top = Int((Double(point.value) * Double(height * 8) / Double(peak)).rounded(.up))
+            var line = [Span(TextWidth.pad(label, to: axisWidth - 2, right: true) + " │", .dim)]
+            for (point, total) in zip(points, totals) {
+                let top = Int((Double(total) * Double(height * 8) / Double(peak)).rounded(.up))
                 let part = max(0, min(8, top - row * 8))
-                text += part == 0 ? String(repeating: " ", count: column)
-                    : String(repeating: eighths[part], count: bar) + String(repeating: " ", count: column - bar)
+                guard part > 0 else {
+                    line.append(Span(String(repeating: " ", count: column)))
+                    continue
+                }
+                // A cell has one color: the account in the middle of its filled part.
+                let middle = (Double(row * 8) + Double(part) / 2) / Double(height * 8) * Double(peak)
+                var reached = 0.0
+                let owner = buckets.first { bucket in
+                    reached += Double(point.parts[bucket] ?? 0)
+                    return reached >= middle
+                }
+                line.append(Span(String(repeating: eighths[part], count: bar), owner.flatMap { styles[$0] } ?? .figure))
+                line.append(Span(String(repeating: " ", count: column - bar)))
             }
-            lines.append([Span(TextWidth.pad(label, to: axisWidth - 2, right: true) + " │", .dim), Span(text, .figure)])
+            lines.append(line)
         }
         let first = dayFormatter.string(from: points.first!.date)
         let last = dayFormatter.string(from: points.last!.date)
@@ -263,6 +286,16 @@ enum StatsText {
         let axis = gap > 0 ? first + String(repeating: " ", count: gap) + last : last
         lines.append([Span(String(repeating: " ", count: axisWidth) + axis, .dim)])
         return lines
+    }
+
+    /// Usage that belongs to no account stays gray.
+    private static func barStyles(_ buckets: [StatsBucket]) -> [StatsBucket: TextStyle] {
+        let inks: [Ink] = [.cyan, .blue, .magenta, .brightGreen, .brightBlue, .brightMagenta]
+        var styles: [StatsBucket: TextStyle] = [:]
+        for bucket in buckets {
+            styles[bucket] = bucket.seatSlug == nil ? .dim : TextStyle(ink: inks[styles.values.filter { !$0.dim }.count % inks.count])
+        }
+        return styles
     }
 
     // MARK: - Dates
