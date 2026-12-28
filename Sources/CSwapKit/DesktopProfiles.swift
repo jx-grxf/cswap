@@ -84,7 +84,7 @@ public struct DesktopProfileStore: Sendable {
         let entries = (try? fileManager.contentsOfDirectory(atPath: supportDirectory.path)) ?? []
         for name in entries.sorted() where name.hasPrefix(Self.folderPrefix) {
             let slug = String(name.dropFirst(Self.folderPrefix.count))
-            guard slug == Seat.mainSlug || Seat.isValidSlug(slug) else { continue }
+            guard slug == Seat.mainSlug || Seat.isSeatFolderName(slug) else { continue }
             folders.append((supportDirectory.appendingPathComponent(name), slug))
         }
 
@@ -186,8 +186,9 @@ public struct DesktopProfileStore: Sendable {
 
     /// Asks the instance to quit the way the Dock's Quit does.
     public func quit(_ profile: DesktopProfile) {
-        guard let pid = profile.pid else { return }
-        kill(pid, SIGTERM)
+        // The profile was read a while ago; the PID can belong to another app now.
+        guard let pid = profile.pid, runningInstances()[profile.dataDir.path] == pid else { return }
+        ProcessSignal.send(SIGTERM, to: pid)
     }
 
     // MARK: - Shared config

@@ -23,7 +23,7 @@ defaults:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - name: Checkout signed tag
@@ -36,6 +36,7 @@ jobs:
         id: release
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
@@ -48,11 +49,20 @@ jobs:
             exit 1
           }
           if [[ "$version" == *-beta.* ]]; then channel="beta"; else channel="stable"; fi
+          # A rebuilt old tag must not become "latest" or replace a feed. The
+          # script comes from the workflow's own commit; the tag may lack it.
+          newest="$RUNNER_TEMP/is_newest_release.sh"
+          git show "$GITHUB_WORKFLOW_SHA:script/is_newest_release.sh" > "$newest"
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')"
+          newest_overall="$(bash "$newest" "$tag" <<< "$tags")"
+          newest_stable="$({ grep -v -- '-beta' <<< "$tags" || true; } | bash "$newest" "$tag")"
           {
             echo "tag=$tag"
             echo "version=$version"
             echo "build=$build"
             echo "channel=$channel"
+            echo "newest_overall=$newest_overall"
+            echo "newest_stable=$newest_stable"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify signed tag and release metadata
@@ -81,6 +91,9 @@ jobs:
             exit 1
           }
           ./script/verify_release_metadata.sh
+
+      - name: Test
+        run: swift test --disable-automatic-resolution
 
       - name: Verify release secrets
         env:
@@ -175,6 +188,7 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
           RELEASE_CHANNEL: ${{ steps.release.outputs.channel }}
+          NEWEST_STABLE: ${{ steps.release.outputs.newest_stable }}
         run: |
           set -euo pipefail
           notes="release-notes/$RELEASE_TAG.md"
@@ -189,7 +203,7 @@ jobs:
                 --notes-file "$notes" --prerelease --latest=false
             else
               gh release edit "$RELEASE_TAG" --title "CSwap $RELEASE_VERSION" \
-                --notes-file "$notes" --prerelease=false --latest
+                --notes-file "$notes" --prerelease=false --latest="$NEWEST_STABLE"
             fi
             gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
           elif [[ "$RELEASE_CHANNEL" == "beta" ]]; then
@@ -197,12 +211,13 @@ jobs:
               --title "CSwap $RELEASE_VERSION" --notes-file "$notes" --prerelease
           else
             gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag \
-              --title "CSwap $RELEASE_VERSION" --notes-file "$notes" --latest
+              --title "CSwap $RELEASE_VERSION" --notes-file "$notes" --latest="$NEWEST_STABLE"
           fi
 
       # Stable releases go into the beta feed too; otherwise beta users
       # never see a stable version that is newer than their last beta.
       - name: Publish moving beta feed
+        if: steps.release.outputs.newest_overall == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

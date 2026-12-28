@@ -1,11 +1,11 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 import PackageDescription
 
 let package = Package(
     name: "CSwapBar",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.2"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.5"),
     ],
     targets: [
         .target(
@@ -28,6 +28,11 @@ let package = Package(
                 .copy("Resources/AppLogo.png"),
                 .copy("Resources/StatusIcon.svg"),
             ]
+        ),
+        .testTarget(
+            name: "CSwapKitTests",
+            dependencies: ["CSwapKit"],
+            path: "Tests/CSwapKitTests"
         ),
     ]
 )

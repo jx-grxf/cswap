@@ -14,18 +14,20 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 15
+    runs-on: xcode-27
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build
-        run: swift build -c release --disable-automatic-resolution
+      - name: Test
+        run: swift test --disable-automatic-resolution
       - name: Verify release metadata
         run: ./script/verify_release_metadata.sh
       - name: Package app bundle
         run: ./build-app.sh
       - name: Verify bundle
         run: |
+          set -euo pipefail
+          ./script/verify_universal.sh CSwap.app
           test -x CSwap.app/Contents/MacOS/CSwapBar
           test -x CSwap.app/Contents/MacOS/cswap
           CSwap.app/Contents/MacOS/cswap help >/dev/null
@@ -36,7 +38,8 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' CSwap.app/Contents/Info.plist)" = "https://github.com/jx-grxf/cswap/releases/latest/download/appcast.xml"
           test -n "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' CSwap.app/Contents/Info.plist)"
           codesign --verify --deep --strict CSwap.app
-          open -n CSwap.app
+          CSwap.app/Contents/MacOS/CSwapBar &
+          app=$!
           sleep 2
-          pgrep -x CSwapBar
-          pkill -x CSwapBar
+          kill -0 "$app"
+          kill "$app"

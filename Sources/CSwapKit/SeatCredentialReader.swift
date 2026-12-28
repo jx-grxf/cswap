@@ -8,6 +8,9 @@ import Foundation
 /// prompt on every rebuild.
 public struct SeatCredentialReader: Sendable {
 
+    /// Off in tests, which must not see the login of whoever runs them.
+    var usesKeychain = true
+
     public init() {}
 
     public func credentials(for seat: Seat) -> SeatCredentials? {
@@ -48,20 +51,10 @@ public struct SeatCredentialReader: Sendable {
     }
 
     private func runSecurity(_ args: [String]) -> (stdout: String, exitCode: Int32) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        process.arguments = args
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            return ("", -1)
-        }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (String(decoding: data, as: UTF8.self), process.terminationStatus)
+        guard usesKeychain else { return ("", -1) }
+        // Long enough to answer a Keychain prompt.
+        let output = Subprocess.run("/usr/bin/security", args, timeout: 60)
+        return (output.text, output.exitCode)
     }
 }
 

@@ -18,7 +18,9 @@ public struct Seat: Identifiable, Hashable, Sendable {
 
     public init(slug: String, configDir: URL) {
         self.slug = slug
-        self.configDir = configDir.standardizedFileURL
+        // Foundation adds a trailing slash only when the folder exists, which
+        // would make a new seat differ from the same one listed later.
+        self.configDir = URL(fileURLWithPath: configDir.standardizedFileURL.path, isDirectory: true)
     }
 
     /// `CLAUDE_CONFIG_DIR` value for this seat, or nil for `main`.
@@ -49,10 +51,16 @@ public struct Seat: Identifiable, Hashable, Sendable {
         return "Claude Code-credentials-\(hex.prefix(8))"
     }
 
-    /// Slugs become directory names and CLI arguments, so keep them boring.
+    /// Rule for a new account's name.
     public static func isValidSlug(_ slug: String) -> Bool {
         // A name like `desktop` would be shadowed by the subcommand.
-        guard (1...32).contains(slug.count), slug != mainSlug, !CLICommands.names.contains(slug) else { return false }
+        isSeatFolderName(slug) && !CLICommands.names.contains(slug)
+    }
+
+    /// Slugs become directory names and CLI arguments, so keep them boring.
+    /// An existing seat may carry a name that only later became a command.
+    static func isSeatFolderName(_ slug: String) -> Bool {
+        guard (1...32).contains(slug.count), slug != mainSlug else { return false }
         guard let first = slug.unicodeScalars.first, CharacterSet.lowercaseLetters.contains(first) else {
             return false
         }
@@ -81,6 +89,10 @@ public struct RunningSession: Identifiable, Hashable, Sendable, Decodable {
     public var status: String?
     /// Milliseconds since epoch.
     public var startedAt: Double?
+    /// When the last prompt was typed, in milliseconds since epoch.
+    public var promptedAt: Double?
+    /// Claude Code's `entrypoint`: cli, claude-desktop, …
+    public var entrypoint: String?
     /// Filled in by `SeatStore`; not part of the record.
     public var seatSlug: String = ""
 
@@ -95,7 +107,20 @@ public struct RunningSession: Identifiable, Hashable, Sendable, Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case pid, sessionId, cwd, name, status, startedAt
+        case pid, sessionId, cwd, name, status, startedAt, promptedAt, entrypoint
+    }
+}
+
+enum SessionID {
+    /// Session ids become file names; one from outside must not leave the folder.
+    static func isValid(_ id: String) -> Bool {
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+                 UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"): return true
+            default: return false
+            }
+        }
     }
 }
 

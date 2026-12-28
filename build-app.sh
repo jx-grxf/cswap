@@ -2,10 +2,18 @@
 # Build a release binary and wrap it into a double-clickable .app bundle.
 #
 # Usage:
-#   ./build-app.sh                          # ad-hoc signed (local use)
+#   ./build-app.sh                          # universal, ad-hoc signed
+#   ./build-app.sh --native                 # this Mac's architecture only, faster
 #   SIGN_IDENTITY="Developer ID Application: ..." ./build-app.sh
 set -euo pipefail
 cd "$(dirname "$0")"
+
+ARCHS=(arm64 x86_64)
+case "${1:-}" in
+  "") ;;
+  --native) ARCHS=("$(uname -m)") ;;
+  *) echo "usage: $0 [--native]" >&2; exit 2 ;;
+esac
 
 # Executable and SwiftPM target; the bundle itself is CSwap.app.
 APP_NAME="CSwapBar"
@@ -15,10 +23,12 @@ BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)
 SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-+Rtqjb/eDLmt9i/NR3ol6BrFRjku/usKzGxQSXNmOSI=}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
-echo "▶ Building release…"
-swift build -c release
+echo "▶ Building release for ${ARCHS[*]}…"
+BUILD_FLAGS=(-c release)
+for arch in "${ARCHS[@]}"; do BUILD_FLAGS+=(--arch "${arch}"); done
+swift build "${BUILD_FLAGS[@]}"
 
-BIN_DIR="$(swift build -c release --show-bin-path)"
+BIN_DIR="$(swift build "${BUILD_FLAGS[@]}" --show-bin-path)"
 BIN="${BIN_DIR}/${APP_NAME}"
 RESOURCE_BUNDLE="${BIN_DIR}/${APP_NAME}_${APP_NAME}.bundle"
 SPARKLE_FRAMEWORK="${BIN_DIR}/Sparkle.framework"
@@ -31,6 +41,19 @@ cp "${BIN}" "${CONTENTS}/MacOS/${APP_NAME}"
 # The cswap command-line tool ships next to the app binary; `cswap setup`
 # links it to ~/.local/bin/cswap.
 cp "${BIN_DIR}/cswap" "${CONTENTS}/MacOS/cswap"
+
+# SwiftPM records the deployment target as the SDK too, and macOS picks the
+# system appearance by that field: without this there is no Liquid Glass.
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+for binary in "${APP_NAME}" cswap; do
+  vtool -set-build-version macos 14.0 "${SDK_VERSION}" -replace \
+    -output "${CONTENTS}/MacOS/${binary}" "${CONTENTS}/MacOS/${binary}" 2>/dev/null
+  for arch in "${ARCHS[@]}"; do
+    lipo "${CONTENTS}/MacOS/${binary}" -verify_arch "${arch}" || {
+      echo "error: ${binary} lacks ${arch}" >&2; exit 1;
+    }
+  done
+done
 
 if [ -d "${SPARKLE_FRAMEWORK}" ]; then
   cp -R "${SPARKLE_FRAMEWORK}" "${CONTENTS}/Frameworks/"

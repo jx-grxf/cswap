@@ -16,8 +16,17 @@ case "$MODE" in
     ;;
 esac
 
-pkill -x "$APP_NAME" >/dev/null 2>&1 || true
-"$ROOT_DIR/build-app.sh"
+# Only the copy this script builds; an installed CSwap keeps running.
+quit_own_copy() {
+  local pid command
+  while read -r pid command; do
+    [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 && "$command" == "$APP_BINARY" ]] || continue
+    kill -TERM "$pid" 2>/dev/null || true
+  done < <(ps -axo pid=,comm=)
+}
+
+quit_own_copy
+"$ROOT_DIR/build-app.sh" --native
 
 open_app() {
   /usr/bin/open -n "$APP_BUNDLE"

@@ -28,10 +28,12 @@ public struct UsageSnapshot: Codable, Equatable, Sendable {
     }
 
     /// Room left before Claude Code blocks: whichever of the 5h and weekly
-    /// windows is fuller decides. Nil before the first 5h reading.
+    /// windows is fuller decides. The endpoint leaves out the 5h window of an
+    /// account that hasn't been used for a while; nothing of it is used then.
+    /// Nil without any reading.
     public var headroom: Double? {
-        guard let fiveHour else { return nil }
-        return 100 - max(fiveHour.currentUtilization, sevenDay?.currentUtilization ?? 0)
+        guard fiveHour != nil || sevenDay != nil else { return nil }
+        return 100 - max(fiveHour?.currentUtilization ?? 0, sevenDay?.currentUtilization ?? 0)
     }
 
     /// The usage endpoint allows ~28–30 requests/hour per token, so snapshots

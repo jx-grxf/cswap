@@ -32,8 +32,8 @@ public struct SeatStore: Sendable {
     /// transcripts, settings, skills, plugins, hooks. Everything else — login,
     /// `.claude.json`, prompt history, live session records — stays per seat.
     public static let sharedDirectories = [
-        "agents", "chrome", "commands", "file-history", "hooks", "output-styles", "plans",
-        "plugins", "projects", "security-skills", "skills", "tasks", "themes", "todos",
+        "agent-memory", "agents", "chrome", "commands", "file-history", "hooks", "output-styles", "plans",
+        "plugins", "projects", "rules", "security-skills", "skills", "tasks", "themes", "todos", "workflows",
     ]
     public static let sharedFiles = ["settings.json", "keybindings.json", "statusline.sh"]
 
@@ -73,8 +73,11 @@ public struct SeatStore: Sendable {
     public var usesLegacyRoot: Bool { root.lastPathComponent == ".claude-seats" }
     public var mainSeat: Seat { Seat(slug: Seat.mainSlug, configDir: home.appendingPathComponent(".claude")) }
     private var defaultFileURL: URL { root.appendingPathComponent(".default") }
+    /// Held while one of the small state files in the root changes.
+    var lockURL: URL { root.appendingPathComponent(".lock") }
+    private var preferredFileURL: URL { root.appendingPathComponent(".preferred") }
 
-    private var fileManager: FileManager { .default }
+    var fileManager: FileManager { .default }
 
     // MARK: - Listing
 
@@ -86,7 +89,7 @@ public struct SeatStore: Sendable {
         let others = entries
             .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             .map(\.lastPathComponent)
-            .filter(Seat.isValidSlug)
+            .filter(Seat.isSeatFolderName)
             .sorted()
             .map { Seat(slug: $0, configDir: root.appendingPathComponent($0)) }
         return [mainSeat] + others
@@ -103,19 +106,60 @@ public struct SeatStore: Sendable {
         readDefaultSlug().flatMap(seat(named:)) ?? mainSeat
     }
 
-    private func readDefaultSlug() -> String? {
-        (try? String(contentsOf: defaultFileURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The seat plain `claude` starts in `folder`: the account bound to it or
+    /// to the closest folder above, else the default. `binding` is nil when
+    /// the default decides, also when the bound account no longer exists.
+    public func seat(startingIn folder: URL) -> (seat: Seat, binding: FolderBinding?) {
+        guard let binding = FolderBindingStore(seats: self).binding(for: folder),
+              let bound = seat(named: binding.slug) else { return (defaultSeat(), nil) }
+        return (bound, binding)
     }
 
+    private func readDefaultSlug() -> String? {
+        readSlug(at: defaultFileURL)
+    }
+
+    private func readSlug(at url: URL) -> String? {
+        (try? String(contentsOf: url, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The account the user picked as their default. `defaultSeat()` only
+    /// differs from it while the app has moved new sessions elsewhere
+    /// because this one hit its limit.
+    public func preferredSeat() -> Seat {
+        readSlug(at: preferredFileURL).flatMap(seat(named:)) ?? defaultSeat()
+    }
+
+    public var hasPreferredSeat: Bool {
+        readSlug(at: preferredFileURL).flatMap(seat(named:)) != nil
+    }
+
+    /// The user's own choice: new sessions use `seat` from now on, and the
+    /// app returns to it after a limit switch.
     public func setDefault(_ seat: Seat) throws {
+        try writeSlug(seat.slug, to: preferredFileURL)
+        try writeSlug(seat.slug, to: defaultFileURL)
+    }
+
+    /// Moves new sessions to `seat` for now, keeping the user's choice.
+    public func setTemporaryDefault(_ seat: Seat) throws {
+        if !hasPreferredSeat { try writeSlug(defaultSeat().slug, to: preferredFileURL) }
+        try writeSlug(seat.slug, to: defaultFileURL)
+    }
+
+    private func writeSlug(_ slug: String, to url: URL) throws {
         try ensureRoot()
-        try Data((seat.slug + "\n").utf8).write(to: defaultFileURL, options: .atomic)
+        try Data((slug + "\n").utf8).write(to: url, options: .atomic)
     }
 
     // MARK: - Create / remove
 
     @discardableResult
     public func create(slug: String) throws -> Seat {
+        try create(slug: slug) { _ = try sync($0) }
+    }
+
+    func create(slug: String, prepare: (Seat) throws -> Void) throws -> Seat {
         guard Seat.isValidSlug(slug) else { throw SeatError.invalidSlug(slug) }
         let seat = Seat(slug: slug, configDir: root.appendingPathComponent(slug))
         guard !fileManager.fileExists(atPath: seat.configDir.path) else { throw SeatError.alreadyExists(slug) }
@@ -124,132 +168,68 @@ public struct SeatStore: Sendable {
             at: seat.configDir, withIntermediateDirectories: false,
             attributes: [.posixPermissions: 0o700]
         )
-        _ = try sync(seat)
+        do {
+            try prepare(seat)
+        } catch {
+            // Half a seat would be listed and block its name.
+            try? fileManager.removeItem(at: seat.configDir)
+            throw error
+        }
         return seat
     }
 
-    /// Deletes the seat directory and the seat's own Keychain item. Shared
-    /// data (projects, memory, settings) lives in `~/.claude` and is kept.
+    /// Why `slug` can't be a new account's name, worded for the user; nil
+    /// when it can.
+    public func nameProblem(_ slug: String) -> String? {
+        if slug.isEmpty { return "Enter a name." }
+        if CLICommands.names.contains(slug) { return "\u{201C}\(slug)\u{201D} is a cswap command." }
+        guard Seat.isValidSlug(slug) else {
+            return "Use up to 32 lowercase letters, numbers and dashes, starting with a letter."
+        }
+        if fileManager.fileExists(atPath: root.appendingPathComponent(slug).path) { return "\u{201C}\(slug)\u{201D} already exists." }
+        return nil
+    }
+
+    /// Folders and files in the seat that hold the user's data and would be
+    /// deleted with it because they are not linked to main, transcripts
+    /// first. Prompt history always belongs to the seat and isn't listed.
+    public func unsharedItems(of seat: Seat) -> [String] {
+        guard !seat.isMain else { return [] }
+        let own = ((try? fileManager.contentsOfDirectory(atPath: seat.configDir.path)) ?? []).filter { name in
+            guard Self.sharedDirectories.contains(name) || Self.sharedFiles.contains(name) || name.hasSuffix(".md") else { return false }
+            let url = seat.configDir.appendingPathComponent(name)
+            let isLink = (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) != nil
+            return !isLink && !isEmptyDirectory(url)
+        }
+        return own.filter { $0 == "projects" } + own.filter { $0 != "projects" }.sorted()
+    }
+
+    /// Deletes the seat directory and the seat's own Keychain item. Data
+    /// linked to `~/.claude` is kept; `unsharedItems(of:)` is not, so ask first.
     public func remove(_ seat: Seat) throws {
         guard !seat.isMain else { throw SeatError.cannotRemoveMain }
         guard fileManager.fileExists(atPath: seat.configDir.path) else { throw SeatError.notFound(seat.slug) }
-        SeatCredentialReader().deleteKeychainItem(for: seat)
+        // The folder first: when it can't be deleted, the login still works.
         try fileManager.removeItem(at: seat.configDir)
+        SeatCredentialReader().deleteKeychainItem(for: seat)
+        try? FolderBindingStore(seats: self).unbindAll(of: seat.slug)
+        if readSlug(at: preferredFileURL) == seat.slug {
+            try? fileManager.removeItem(at: preferredFileURL)
+        }
         if readDefaultSlug() == seat.slug {
-            try? fileManager.removeItem(at: defaultFileURL)
+            if hasPreferredSeat {
+                try? writeSlug(preferredSeat().slug, to: defaultFileURL)
+            } else {
+                try? fileManager.removeItem(at: defaultFileURL)
+            }
         }
     }
-
 
     func ensureRoot() throws {
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
-    // MARK: - Sync shared state into a seat
-
-    public struct SyncReport: Sendable {
-        public var linked: [String] = []
-        /// Shared items the seat already has as a real file or folder; left
-        /// alone so nothing is ever deleted.
-        public var conflicts: [String] = []
-        public var updatedConfig = false
-    }
-
-    /// Links new shared items from `~/.claude` and copies MCP servers and
-    /// project trust from the main `.claude.json`. Safe to run on every launch.
-    public func sync(_ seat: Seat) throws -> SyncReport {
-        var report = SyncReport()
-        guard !seat.isMain else { return report }
-
-        for name in sharedItemNames() {
-            let target = mainSeat.configDir.appendingPathComponent(name)
-            let link = seat.configDir.appendingPathComponent(name)
-
-            if let destination = try? fileManager.destinationOfSymbolicLink(atPath: link.path) {
-                if destination == target.path { continue }
-                report.conflicts.append(name)
-                continue
-            }
-            if fileManager.fileExists(atPath: link.path) {
-                // Claude Code may create an empty folder before the link
-                // exists; that one is safe to replace.
-                if isEmptyDirectory(link) {
-                    try fileManager.removeItem(at: link)
-                } else {
-                    report.conflicts.append(name)
-                    continue
-                }
-            }
-            try fileManager.createSymbolicLink(at: link, withDestinationURL: target)
-            report.linked.append(name)
-        }
-
-        report.updatedConfig = try syncClaudeJSON(into: seat)
-        return report
-    }
-
-    private func sharedItemNames() -> [String] {
-        let mainDir = mainSeat.configDir
-        let topLevel = (try? fileManager.contentsOfDirectory(atPath: mainDir.path)) ?? []
-        let markdown = topLevel.filter { $0.hasSuffix(".md") }
-        return (Self.sharedDirectories + Self.sharedFiles + markdown).filter {
-            fileManager.fileExists(atPath: mainDir.appendingPathComponent($0).path)
-        }
-    }
-
-    private func isEmptyDirectory(_ url: URL) -> Bool {
-        var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            return false
-        }
-        return (try? fileManager.contentsOfDirectory(atPath: url.path))?.isEmpty == true
-    }
-
-    /// Merges the shared keys into the seat's `.claude.json`, under Claude
-    /// Code's own advisory lock. Never touches `oauthAccount`.
-    private func syncClaudeJSON(into seat: Seat) throws -> Bool {
-        guard let main = readJSON(mainSeat.claudeJSONURL) else { return false }
-
-        let lock = DirectoryLock(url: URL(fileURLWithPath: seat.claudeJSONURL.path + ".lock"))
-        try lock.acquire()
-        defer { lock.release() }
-
-        // An existing file that doesn't parse (half-written, empty) would be
-        // replaced by the shared keys alone, dropping the seat's login profile.
-        let exists = fileManager.fileExists(atPath: seat.claudeJSONURL.path)
-        guard let original = readJSON(seat.claudeJSONURL) ?? (exists ? nil : [:]) else { return false }
-        var merged = original
-
-        // Main wins on conflicts, but nothing a seat added itself is dropped.
-        for key in Self.sharedTopLevelKeys {
-            guard let mainValue = main[key] else { continue }
-            if let mainDict = mainValue as? [String: Any], let seatDict = merged[key] as? [String: Any] {
-                merged[key] = seatDict.merging(mainDict) { _, fromMain in fromMain }
-            } else {
-                merged[key] = mainValue
-            }
-        }
-        if let mainProjects = main["projects"] as? [String: Any] {
-            var projects = merged["projects"] as? [String: Any] ?? [:]
-            for (path, value) in mainProjects {
-                guard let mainProject = value as? [String: Any] else { continue }
-                var project = projects[path] as? [String: Any] ?? [:]
-                for key in Self.sharedProjectKeys {
-                    if let mainValue = mainProject[key] { project[key] = mainValue }
-                }
-                projects[path] = project
-            }
-            merged["projects"] = projects
-        }
-
-        guard !NSDictionary(dictionary: merged).isEqual(to: original) else { return false }
-        let data = try JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: seat.claudeJSONURL, options: .atomic)
-        try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: seat.claudeJSONURL.path)
-        return true
-    }
-
-    private func readJSON(_ url: URL) -> [String: Any]? {
+    func readJSON(_ url: URL) -> [String: Any]? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
@@ -276,7 +256,7 @@ public struct SeatStore: Sendable {
         let pids = Set(names.compactMap { name in
             name.split(separator: ".", maxSplits: 1).first.flatMap { Int32($0) }
         })
-        return pids.filter { $0 > 1 && kill($0, 0) == 0 }.count
+        return pids.filter(ProcessSignal.isRunning).count
     }
 
     /// Live Claude Code sessions in this seat, newest first, from the
@@ -289,7 +269,7 @@ public struct SeatStore: Sendable {
             .compactMap { name -> RunningSession? in
                 guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)),
                       var session = try? JSONDecoder().decode(RunningSession.self, from: data),
-                      session.pid > 1, kill(session.pid, 0) == 0 else { return nil }
+                      ProcessSignal.isRunning(session.pid) else { return nil }
                 session.seatSlug = seat.slug
                 return session
             }
@@ -306,6 +286,30 @@ public struct SeatStore: Sendable {
         try fileManager.createDirectory(at: handoffDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let file = handoffDirectory.appendingPathComponent(String(shellPID))
         try Data((arguments.joined(separator: "\n") + "\n").utf8).write(to: file, options: .atomic)
+    }
+
+    /// Notes that `sessionID` was moved to `seat`, for its next start there.
+    func noteMove(of sessionID: String, to seat: Seat) throws {
+        guard let file = moveNote(sessionID) else { return }
+        try fileManager.createDirectory(at: handoffDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        for old in (try? fileManager.contentsOfDirectory(at: handoffDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let written = try? old.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let written, Date().timeIntervalSince(written) > 24 * 3600 { try? fileManager.removeItem(at: old) }
+        }
+        try Data(seat.slug.utf8).write(to: file, options: .atomic)
+    }
+
+    /// Whether `sessionID` was just moved to `seat`; true once per move.
+    func takeMove(of sessionID: String, to seat: Seat) -> Bool {
+        guard let file = moveNote(sessionID), readSlug(at: file) == seat.slug else { return false }
+        let written = (try? fileManager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        try? fileManager.removeItem(at: file)
+        return written.map { Date().timeIntervalSince($0) < 600 } ?? false
+    }
+
+    private func moveNote(_ sessionID: String) -> URL? {
+        guard SessionID.isValid(sessionID) else { return nil }
+        return handoffDirectory.appendingPathComponent("moved-\(sessionID)")
     }
 
     // MARK: - /swap command
@@ -325,8 +329,9 @@ public struct SeatStore: Sendable {
     @discardableResult
     public func installSwapCommand() throws -> Bool {
         let url = swapCommandURL
-        if let existing = try? String(contentsOf: url, encoding: .utf8),
-           !existing.contains(Self.swapCommandMarker), !existing.contains(Self.legacySwapCommandMarker) {
+        // Compared as bytes: a file in another encoding is the user's own.
+        if let existing = try SafeFile.read(url),
+           ![Self.swapCommandMarker, Self.legacySwapCommandMarker].contains(where: { existing.range(of: Data($0.utf8)) != nil }) {
             return false
         }
         try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -335,12 +340,13 @@ public struct SeatStore: Sendable {
         description: Continue this conversation with another account
         argument-hint: "[account]"
         allowed-tools: Bash(cswap move:*)
+        disable-model-invocation: true
         ---
         \(Self.swapCommandMarker)
         !`cswap move $ARGUMENTS`
 
         """
-        try Data(command.utf8).write(to: url, options: .atomic)
+        try SafeFile.write(Data(command.utf8), to: url)
         return true
     }
 }

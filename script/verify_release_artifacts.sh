@@ -24,7 +24,14 @@ INFO="$APP/Contents/Info.plist"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$INFO")" == "https://github.com/jx-grxf/cswap/releases/latest/download/appcast.xml" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$INFO")" == "$CSWAPBAR_SPARKLE_PUBLIC_KEY" ]]
 
+# Installed copies only accept updates signed for the key they shipped with.
+grep -qF "SPARKLE_PUBLIC_KEY:-$CSWAPBAR_SPARKLE_PUBLIC_KEY}" build-app.sh || {
+  echo "error: the Sparkle key differs from the one in build-app.sh" >&2
+  exit 1
+}
+
 codesign --verify --deep --strict "$APP"
+./script/verify_universal.sh "$APP"
 test -d "$APP/Contents/Frameworks/Sparkle.framework"
 unzip -tq "$ZIP"
 
@@ -34,7 +41,8 @@ unzip -tq "$ZIP"
   "$CSWAPBAR_UPDATE_CHANNEL" \
   "$CSWAPBAR_VERSION" \
   "$CSWAPBAR_BUILD" \
-  "$ZIP"
+  "$ZIP" \
+  "$CSWAPBAR_SPARKLE_PUBLIC_KEY"
 
 if [[ "${CSWAPBAR_NOTARY_ENABLED:-}" == "true" ]]; then
   xcrun stapler validate "$APP"

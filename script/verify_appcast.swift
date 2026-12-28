@@ -1,4 +1,5 @@
 #!/usr/bin/env xcrun swift
+import CryptoKit
 import Foundation
 
 final class AppcastDelegate: NSObject, XMLParserDelegate {
@@ -51,8 +52,8 @@ final class AppcastDelegate: NSObject, XMLParserDelegate {
 }
 
 let arguments = CommandLine.arguments
-guard arguments.count == 7 else {
-    fputs("usage: verify_appcast.swift <path> <url> <stable|beta> <version> <build> <archive>\n", stderr)
+guard arguments.count == 8 else {
+    fputs("usage: verify_appcast.swift <path> <url> <stable|beta> <version> <build> <archive> <public key>\n", stderr)
     exit(2)
 }
 
@@ -72,7 +73,13 @@ guard parser.parse() else {
 let archiveSize = try FileManager.default.attributesOfItem(atPath: arguments[6])[.size] as? NSNumber
 var failures: [String] = []
 if delegate.enclosureURL != arguments[2] { failures.append("enclosure URL mismatch") }
-if delegate.enclosureSignature?.isEmpty != false { failures.append("missing EdDSA signature") }
+if let signature = delegate.enclosureSignature.flatMap({ Data(base64Encoded: $0) }),
+   let publicKey = Data(base64Encoded: arguments[7]).flatMap({ try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }) {
+    let archive = try Data(contentsOf: URL(fileURLWithPath: arguments[6]), options: .mappedIfSafe)
+    if !publicKey.isValidSignature(signature, for: archive) { failures.append("EdDSA signature doesn't match the public key in the app") }
+} else {
+    failures.append("missing or malformed EdDSA signature or public key")
+}
 if delegate.shortVersion != arguments[4] { failures.append("marketing version mismatch") }
 if delegate.build != arguments[5] { failures.append("build number mismatch") }
 if delegate.enclosureLength != archiveSize?.stringValue { failures.append("archive length mismatch") }
