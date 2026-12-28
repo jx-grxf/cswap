@@ -35,15 +35,24 @@ struct MenuBarLabel: View {
     }
 }
 
-/// `MenuBarExtra` has no call to open its window, so press its button.
+/// `MenuBarExtra` has no calls to open or close its window.
 @MainActor
 enum StatusItem {
+    private static var menu: NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.className.contains("MenuBarExtraWindow") }
+    }
+
     static func openMenu() {
+        guard menu == nil else { return }
         for window in NSApp.windows where window.className == "NSStatusBarWindow" {
             guard window.responds(to: NSSelectorFromString("statusItem")),
                   let item = window.value(forKey: "statusItem") as? NSStatusItem else { continue }
             item.button?.performClick(nil)
             return
         }
+    }
+
+    static func closeMenu() {
+        menu?.close()
     }
 }

@@ -17,42 +17,45 @@ final class AppWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let onClose: () -> Void
 
-    /// Shows the window, building it when it is not open yet.
+    /// Shows the window, building it when it is not open yet. One without a
+    /// `minSize` is a plain dialog that keeps its size.
     static func show<Content: View>(
-        _ kind: Kind, title: String, size: NSSize?, minSize: NSSize? = nil,
+        _ kind: Kind, title: String, size: NSSize, minSize: NSSize? = nil,
         onClose: @escaping () -> Void = {}, @ViewBuilder content: () -> Content
     ) {
+        StatusItem.closeMenu()
         if let existing = open[kind] {
             existing.window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
         let controller = NSHostingController(rootView: content().environment(AppModel.shared))
+        // Windows have a size of their own. One that follows its content
+        // loops with the title bar's safe area and ends in an exception.
+        controller.sizingOptions = []
         var style: NSWindow.StyleMask = [.titled, .closable, .fullSizeContentView]
-        if size != nil { style.formUnion([.resizable, .miniaturizable]) }
+        if minSize != nil { style.formUnion([.resizable, .miniaturizable]) }
         let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size ?? .zero), styleMask: style, backing: .buffered, defer: false
+            contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false
         )
         window.title = title
         window.isReleasedWhenClosed = false
-        if let size {
-            controller.sizingOptions = []
+        if minSize != nil {
             // Without one, pages that add no toolbar item get a lower title
             // bar and the sidebar jumps between pages.
             window.toolbar = NSToolbar()
             window.toolbarStyle = .unified
-            window.contentViewController = controller
-            window.setContentSize(size)
-            if let minSize { window.contentMinSize = minSize }
-            window.center()
-            window.setFrameAutosaveName(kind.rawValue)
         } else {
-            controller.sizingOptions = [.preferredContentSize]
-            window.contentViewController = controller
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
-            window.center()
+        }
+        window.contentViewController = controller
+        window.setContentSize(size)
+        window.center()
+        if let minSize {
+            window.contentMinSize = minSize
+            window.setFrameAutosaveName(kind.rawValue)
         }
         let shown = AppWindow(kind: kind, window: window, onClose: onClose)
         window.delegate = shown
@@ -99,7 +102,7 @@ enum Windows {
     static func showAddAccount(loggingIn account: String? = nil) {
         // An open window belongs to another account's login by now.
         if account != nil { AppWindow.close(.addAccount) }
-        AppWindow.show(.addAccount, title: "Add Account", size: nil) {
+        AppWindow.show(.addAccount, title: "Add Account", size: NSSize(width: 480, height: 440)) {
             AddAccountView(app: AppModel.shared, loggingIn: account)
         }
     }

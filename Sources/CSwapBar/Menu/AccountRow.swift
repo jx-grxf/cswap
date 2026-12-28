@@ -152,6 +152,8 @@ struct AccountRow: View {
             ProgressView().controlSize(.mini)
         case let .full(_, until):
             fullLabel(until: until)
+        case .idle where item.usage == nil:
+            StatusLabel(text: "No limits yet", symbol: "moon.zzz.fill").font(.caption)
         default:
             HStack(spacing: Theme.Space.s) {
                 if let stale = staleSymbol(status) {

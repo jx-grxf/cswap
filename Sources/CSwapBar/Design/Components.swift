@@ -170,7 +170,8 @@ struct StatusLabel: View {
         Label {
             Text(text).foregroundStyle(tone == .neutral ? .secondary : .primary)
         } icon: {
-            Image(systemName: symbol).foregroundStyle(tone.color)
+            Image(systemName: symbol)
+                .foregroundStyle(tone == .neutral ? AnyShapeStyle(.secondary) : AnyShapeStyle(tone.color))
         }
         .labelStyle(TightLabelStyle())
     }

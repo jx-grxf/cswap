@@ -86,6 +86,13 @@ private struct LimitOfferCard: View {
 struct SetupCard: View {
     @Environment(AppModel.self) private var app
 
+    /// A waiting session has the one prominent button before this.
+    @ViewBuilder
+    private var button: some View {
+        let button = Button(app.isSettingUp ? "Setting Up…" : "Set Up") { Task { await app.setUp() } }
+        if app.limits.pending.isEmpty { button.mainActionStyle() } else { button.actionStyle() }
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "terminal")
@@ -101,11 +108,7 @@ struct SetupCard: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Button(app.isSettingUp ? "Setting Up…" : "Set Up") {
-                    Task { await app.setUp() }
-                }
-                .mainActionStyle()
-                .disabled(app.isSettingUp)
+                button.disabled(app.isSettingUp)
             }
             Spacer(minLength: 0)
         }

@@ -158,9 +158,7 @@ final class AccountsModel {
     func remove(_ account: Account) async throws {
         let (active, preferred) = try await offMain { [seats] in
             try seats.remove(account.seat)
-            var usage = UsageCache.load()
-            usage[account.id] = nil
-            UsageCache.save(usage)
+            UsageCache.update(account.id, nil)
             return (seats.defaultSeat().slug, seats.preferredSeat().slug)
         }
         edits += 1

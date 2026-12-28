@@ -105,6 +105,8 @@ struct SettingToggle: View {
             Text(detail)
         }
         .toggleStyle(.switch)
+        .accessibilityLabel(title)
+        .accessibilityHint(detail)
     }
 }
 

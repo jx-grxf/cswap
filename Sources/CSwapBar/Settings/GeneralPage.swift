@@ -19,6 +19,7 @@ struct GeneralPage: View {
                     Text("Check every")
                     Text("Anthropic allows about 30 checks per account and hour. An account nobody uses is not checked.")
                 }
+                .accessibilityLabel("Check limits every")
                 .onChange(of: preferences.refreshMinutes) { app.restartRefreshing() }
             }
 
@@ -92,12 +93,13 @@ private struct LimitSection: View {
                         value: Binding(get: { threshold }, set: { threshold = $0.rounded() }), in: Self.range
                     )
                     .labelsHidden()
+                    .accessibilityLabel("Full at")
+                    .accessibilityValue("\(Int(threshold)) percent")
                     .frame(width: 150)
                     Text("\(Int(threshold))%")
                         .monospacedDigit()
                         .frame(minWidth: 38, alignment: .trailing)
                 }
-                .accessibilityElement(children: .combine)
             } label: {
                 Text("Full at")
                 Text("Lower it to leave room for sessions that are already running.")
@@ -114,6 +116,7 @@ private struct LimitSection: View {
                     ? "Models with a weekly limit of their own appear here once an account reports one."
                     : "Its own weekly limit then counts too, next to the 5-hour and the weekly one.")
             }
+            .accessibilityLabel("Model that matters")
             .disabled(models.isEmpty)
         } header: {
             Text("New sessions")

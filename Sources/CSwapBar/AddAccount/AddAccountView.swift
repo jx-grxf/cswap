@@ -13,8 +13,8 @@ struct AddAccountView: View {
         VStack(spacing: 0) {
             // A login that already exists here is not a finished one.
             StepIndicator(step: model.duplicate == nil ? model.step : min(model.step, .login), isExisting: model.isExisting)
-                .padding(.top, 14)
-                .padding(.bottom, Theme.Space.xl)
+                .padding(.top, Theme.Space.s)
+                .padding(.bottom, Theme.Space.l)
             Group {
                 switch model.step {
                 case .name: NameStep(model: model)
@@ -22,13 +22,9 @@ struct AddAccountView: View {
                 case .done: DoneStep(model: model)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 300, alignment: .top)
             .transition(.opacity)
         }
-        .padding(.horizontal, Theme.Space.xxl)
-        .padding(.bottom, Theme.Space.xl)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(reduceMotion ? nil : Theme.expand, value: model.step)
         .task(id: model.step) { await model.watchForLogin() }
     }
@@ -94,6 +90,29 @@ private struct StepHeader: View {
     }
 }
 
+/// Content that scrolls once large text no longer fits, above buttons that
+/// always stay in reach.
+private struct StepPage<Content: View, Buttons: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.l) { content }
+                    .padding(.horizontal, Theme.Space.xxl)
+                    // Room for the focus ring.
+                    .padding(.vertical, Theme.Space.xs)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            HStack { buttons }
+                .controlSize(.large)
+                .padding(.horizontal, Theme.Space.xxl)
+                .padding(.vertical, Theme.Space.xl)
+        }
+    }
+}
+
 // MARK: - Name
 
 private struct NameStep: View {
@@ -101,7 +120,7 @@ private struct NameStep: View {
     @FocusState private var isNameFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
+        StepPage {
             StepHeader(
                 title: "Name the account",
                 text: "It gets its own login. Settings, skills, plugins, memory and transcripts are shared with your main account."
@@ -140,18 +159,15 @@ private struct NameStep: View {
                 }
             }
 
-            Spacer(minLength: 0)
-            HStack {
-                Spacer()
-                Button("Cancel") { AddAccountView.close() }
-                    .keyboardShortcut(.cancelAction)
-                    .actionStyle()
-                Button(model.isCreating ? "Creating…" : "Create and Log In") { create() }
-                    .keyboardShortcut(.defaultAction)
-                    .mainActionStyle()
-                    .disabled(model.nameProblem != nil || model.name.isEmpty || model.isCreating)
-            }
-            .controlSize(.large)
+        } buttons: {
+            Spacer()
+            Button("Cancel") { AddAccountView.close() }
+                .keyboardShortcut(.cancelAction)
+                .actionStyle()
+            Button(model.isCreating ? "Creating…" : "Create and Log In") { create() }
+                .keyboardShortcut(.defaultAction)
+                .mainActionStyle()
+                .disabled(model.nameProblem != nil || model.name.isEmpty || model.isCreating)
         }
         .task {
             await model.suggestName()
@@ -182,48 +198,40 @@ private struct LoginStep: View {
     let model: AddAccountModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
-            StepHeader(
-                title: "Log in to \(model.shownName)",
-                text: "The browser logs in the claude.ai account it is signed in to. For another one, switch there first or open the link from the terminal in a private window."
-            )
-
-            // Seconds count up, so this can't use the app's minute clock.
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                VStack(spacing: Theme.Space.l) {
-                    progress(elapsed: elapsed(at: context.date))
-                    Spacer(minLength: 0)
-                    buttons(needsRetry: model.loginProblem != nil || elapsed(at: context.date) >= AddAccountModel.patience)
-                }
+        // Seconds count up, so this can't use the app's minute clock.
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let elapsed = model.loginStarted.map { max(0, context.date.timeIntervalSince($0)) } ?? 0
+            StepPage {
+                StepHeader(
+                    title: "Log in to \(model.shownName)",
+                    text: "The browser logs in the claude.ai account it is signed in to. For another one, switch there first or open the link from the terminal in a private window."
+                )
+                progress(elapsed: elapsed)
+            } buttons: {
+                buttons(needsRetry: model.loginProblem != nil || elapsed >= AddAccountModel.patience)
             }
         }
     }
 
-    private func elapsed(at now: Date) -> TimeInterval {
-        model.loginStarted.map { max(0, now.timeIntervalSince($0)) } ?? 0
-    }
-
     /// Opening the login again becomes the main action once it is the answer.
+    @ViewBuilder
     private func buttons(needsRetry: Bool) -> some View {
-            HStack {
-                if !model.isExisting {
-                    Button("Remove Account") {
-                        Task {
-                            await model.discard()
-                            AddAccountView.close()
-                        }
-                    }
-                    .actionStyle()
+        if !model.isExisting {
+            Button("Remove Account") {
+                Task {
+                    await model.discard()
+                    AddAccountView.close()
                 }
-                Spacer()
-                Button(model.isExisting ? "Cancel" : "Finish Later") { AddAccountView.close() }
-                    .keyboardShortcut(.cancelAction)
-                    .actionStyle()
-                    .help(model.isExisting ? "" : "The account stays in the menu, where you can log it in")
-                let retry = Button("Open Login Again") { Task { await model.openLogin() } }
-                if needsRetry { retry.mainActionStyle() } else { retry.actionStyle() }
             }
-            .controlSize(.large)
+            .actionStyle()
+        }
+        Spacer()
+        Button(model.isExisting ? "Cancel" : "Finish Later") { AddAccountView.close() }
+            .keyboardShortcut(.cancelAction)
+            .actionStyle()
+            .help(model.isExisting ? "" : "The account stays in the menu, where you can log it in")
+        let retry = Button("Open Login Again") { Task { await model.openLogin() } }
+        if needsRetry { retry.mainActionStyle() } else { retry.actionStyle() }
     }
 
     private func progress(elapsed: TimeInterval) -> some View {
@@ -296,18 +304,16 @@ private struct DoneStep: View {
 
     var body: some View {
         if let item = model.item {
-            VStack(alignment: .leading, spacing: Theme.Space.l) {
-                if let other = model.duplicate {
-                    duplicate(item.account, of: other)
-                } else {
-                    finished(item)
-                }
+            if let other = model.duplicate {
+                duplicate(item.account, of: other)
+            } else {
+                finished(item)
             }
         }
     }
 
     private func duplicate(_ account: Account, of other: Account) -> some View {
-        Group {
+        StepPage {
             StepHeader(
                 title: "That is \(app.names.name(other)) again",
                 text: "The browser was signed in as \(app.names.email(account) ?? "the same account"), which \(app.names.name(other)) already uses. Both would share one limit."
@@ -317,33 +323,30 @@ private struct DoneStep: View {
                 symbol: "exclamationmark.triangle.fill", tone: .warning
             )
             .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            HStack {
-                if !model.isExisting {
-                    Button("Remove \(app.names.name(account))") {
-                        Task {
-                            await model.discard()
-                            AddAccountView.close()
-                        }
+        } buttons: {
+            if !model.isExisting {
+                Button("Remove \(app.names.name(account))") {
+                    Task {
+                        await model.discard()
+                        AddAccountView.close()
                     }
-                    .actionStyle()
                 }
-                Spacer()
-                Button("Keep Both") { AddAccountView.close() }
-                    .keyboardShortcut(.cancelAction)
-                    .actionStyle()
-                Button("Log In Again") { model.logInAgain() }
-                    .keyboardShortcut(.defaultAction)
-                    .mainActionStyle()
+                .actionStyle()
             }
-            .controlSize(.large)
+            Spacer()
+            Button("Keep Both") { AddAccountView.close() }
+                .keyboardShortcut(.cancelAction)
+                .actionStyle()
+            Button("Log In Again") { model.logInAgain() }
+                .keyboardShortcut(.defaultAction)
+                .mainActionStyle()
         }
     }
 
     private func finished(_ item: AccountItem) -> some View {
         let account = item.account
         let name = app.names.name(account)
-        return Group {
+        return StepPage {
             HStack(spacing: Theme.Space.m) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 34))
@@ -392,14 +395,11 @@ private struct DoneStep: View {
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
-            HStack {
-                Spacer()
-                Button("Done") { AddAccountView.close() }
-                    .keyboardShortcut(.defaultAction)
-                    .mainActionStyle()
-            }
-            .controlSize(.large)
+        } buttons: {
+            Spacer()
+            Button("Done") { AddAccountView.close() }
+                .keyboardShortcut(.defaultAction)
+                .mainActionStyle()
         }
     }
 }

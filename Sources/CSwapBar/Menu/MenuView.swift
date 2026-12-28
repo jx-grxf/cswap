@@ -26,6 +26,7 @@ struct MenuView: View {
             }
             Divider()
             content
+                .background(ContentBase())
             if let notice = app.notices.current {
                 Divider()
                 NoticeRow(notice: notice)
@@ -34,6 +35,8 @@ struct MenuView: View {
             MenuFooter()
         }
         .frame(width: Theme.menuWidth)
+        // The system's secondary gray gets too faint on the menu's glass.
+        .foregroundStyle(Color.primary, Color.primary.opacity(0.64), Color.primary.opacity(0.4))
         .background(GeometryReader { MenuWindowSizer(contentHeight: $0.size.height) })
         .background(shortcuts)
         .environment(\.showsFocus, usesKeyboard)
@@ -108,7 +111,7 @@ struct MenuView: View {
         Group {
             Button("Find") { focus = .search }.keyboardShortcut("f")
             Button("Close") {
-                if query.isEmpty { NSApp.keyWindow?.close() } else { query = "" }
+                if query.isEmpty { StatusItem.closeMenu() } else { query = "" }
             }
             .keyboardShortcut(.cancelAction)
         }
@@ -126,6 +129,16 @@ extension EnvironmentValues {
 enum MenuFocus: Hashable {
     case search
     case row(String)
+}
+
+/// The menu's window is glass. Numbers and small text over a busy desktop
+/// need more ground than that, so only header and footer show it.
+private struct ContentBase: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.8)
+    }
 }
 
 // MARK: - Chrome
