@@ -26,8 +26,10 @@ struct MenuContentView: View {
         .frame(width: 440)
         .background(GeometryReader { MenuWindowSizer(contentHeight: $0.size.height) })
         .task {
-            store.reload()
-            await store.refreshUsage()
+            await store.reload()
+            // Not a child of this task: closing the menu cancels it, and the
+            // cancelled fetches would count as network errors and back off.
+            Task { await store.refreshUsage() }
         }
     }
 
@@ -106,7 +108,11 @@ struct MenuContentView: View {
     // MARK: - Account list
 
     private var accountList: some View {
-        ScrollView(.vertical) {
+        // Once per update rather than once per row: with many accounts the
+        // menu redraws every row on each change.
+        let duplicates = store.duplicateTitles()
+        let showsDesktop = showsClaudeDesktop && store.isDesktopInstalled
+        return ScrollView(.vertical) {
             VStack(spacing: Theme.s2) {
                 ForEach(store.seats) { info in
                     AccountRowView(
@@ -114,9 +120,10 @@ struct MenuContentView: View {
                         isDefault: info.id == store.defaultSlug,
                         usage: store.usage[info.id],
                         problem: store.usageProblems[info.id],
-                        duplicateOf: store.duplicate(of: info)?.title,
-                        moveTargets: store.moveTargets(from: info),
-                        showsDesktop: showsClaudeDesktop && store.isDesktopInstalled,
+                        duplicateOf: duplicates[info.id],
+                        // Only session rows offer Move.
+                        moveTargets: info.sessions.isEmpty ? [] : store.moveTargets(from: info),
+                        showsDesktop: showsDesktop,
                         onMove: { session, target in store.move(session, to: target) },
                         onMakeDefault: { store.makeDefault(info) },
                         onOpen: { store.openSession(info) },
