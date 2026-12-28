@@ -110,9 +110,9 @@ struct MenuContentView: View {
 
     private var newSessionsText: String {
         guard let current = store.defaultSeat else { return "No default account" }
-        let name = current.email ?? current.title
+        let name = store.names.label(current)
         if let preferred = store.preferredSeat, preferred.id != current.id {
-            return "New sessions: \(name) until \(preferred.title) has room"
+            return "New sessions: \(name) until \(store.names.name(preferred)) has room"
         }
         return "New sessions: \(name)"
     }
@@ -123,12 +123,14 @@ struct MenuContentView: View {
         // Once per update rather than once per row: with many accounts the
         // menu redraws every row on each change.
         let duplicates = store.duplicateTitles()
+        let names = store.names
         let showsDesktop = showsClaudeDesktop && store.isDesktopInstalled
         return ScrollView(.vertical) {
             VStack(spacing: Theme.s2) {
                 ForEach(store.seats) { info in
                     AccountRowView(
                         info: info,
+                        names: names,
                         isDefault: info.id == store.preferredSlug,
                         isActive: info.id == store.defaultSlug,
                         usage: store.usage[info.id],
@@ -163,7 +165,7 @@ struct MenuContentView: View {
     private func confirmRemoval(_ info: SeatInfo) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Remove \(info.email ?? info.title)?"
+        alert.messageText = "Remove \(store.names.label(info))?"
         alert.informativeText = "Deletes this account's folder and login. Shared memory, settings and skills stay."
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
@@ -239,6 +241,19 @@ struct MenuContentView: View {
                     ProgressView()
                         .controlSize(.small)
                 }
+
+                Button {
+                    store.hidesPrivateData.toggle()
+                } label: {
+                    Image(systemName: store.hidesPrivateData ? "eye.slash.fill" : "eye.slash")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(store.hidesPrivateData ? Color.accentColor : Color.primary)
+                .help(store.hidesPrivateData
+                    ? "Show Email Addresses and Account Names"
+                    : "Hide Email Addresses and Account Names, for Screenshots")
+                .accessibilityLabel("Hide Private Data")
+                .accessibilityValue(store.hidesPrivateData ? "On" : "Off")
 
                 Button {
                     updates.checkForUpdates()

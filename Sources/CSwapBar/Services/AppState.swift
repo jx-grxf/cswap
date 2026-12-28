@@ -44,6 +44,11 @@ final class AppState: ObservableObject {
         didSet { scheduleLastActionClear() }
     }
 
+    /// Masks addresses and account names for screenshots and recordings.
+    @Published var hidesPrivateData = UserDefaults.standard.bool(forKey: "hidesPrivateData") {
+        didSet { UserDefaults.standard.set(hidesPrivateData, forKey: "hidesPrivateData") }
+    }
+
     @AppStorage("refreshIntervalMinutes") var refreshIntervalMinutes = 5
     @AppStorage("autoSwitchDefault") var autoSwitchDefault = true
 
@@ -65,6 +70,10 @@ final class AppState: ObservableObject {
     /// refreshes — the usage endpoint budget (~30/hour/account) is precious.
     private var backoffUntil: [String: Date] = [:]
     private var failureCounts: [String: Int] = [:]
+
+    var names: AccountNames {
+        AccountNames(hidesPrivateData: hidesPrivateData, order: seats.map(\.id))
+    }
 
     var preferredSeat: SeatInfo? {
         seats.first { $0.id == preferredSlug }
@@ -290,7 +299,7 @@ final class AppState: ObservableObject {
            !autoSwitchDefault || (preferred.isLoggedIn && headroom(preferred) > 5) {
             moveNewSessions(to: preferred)
             if autoSwitchDefault {
-                lastAction = "\(preferred.title) has room again — new sessions use it again."
+                lastAction = "\(names.name(preferred)) has room again — new sessions use it again."
             }
             return
         }
@@ -301,7 +310,7 @@ final class AppState: ObservableObject {
         }
         guard let best = candidates.max(by: { headroom($0) < headroom($1) }) else { return }
         moveNewSessions(to: best)
-        lastAction = "\(current.title) is at its limit — new sessions now use \(best.email ?? best.title) until it has room again. Move running ones: /swap"
+        lastAction = "\(names.name(current)) is at its limit — new sessions now use \(names.label(best)) until it has room again. Move running ones: /swap"
     }
 
     private func moveNewSessions(to info: SeatInfo) {
@@ -357,7 +366,7 @@ final class AppState: ObservableObject {
             localEdits += 1
             defaultSlug = info.id
             preferredSlug = info.id
-            lastAction = "New sessions use \(info.email ?? info.title). Move a running session: /swap"
+            lastAction = "New sessions use \(names.label(info)). Move a running session: /swap"
             errorMessage = nil
         } catch {
             errorMessage = friendlyMessage(error)
@@ -425,7 +434,7 @@ final class AppState: ObservableObject {
         do {
             let handoff = try SessionMover(store: store).move(session, to: target.seat, cliPath: cli)
             let place = handoff == .sameTab ? "in its tab" : "in a new terminal window"
-            lastAction = "\(session.title) continues with \(target.email ?? target.title) \(place)"
+            lastAction = "\(session.title) continues with \(names.label(target)) \(place)"
             errorMessage = nil
         } catch {
             errorMessage = friendlyMessage(error)
@@ -442,6 +451,7 @@ final class AppState: ObservableObject {
     }
 
     func remove(_ info: SeatInfo) {
+        let name = names.name(info)
         do {
             try store.remove(info.seat)
             localEdits += 1
@@ -452,7 +462,7 @@ final class AppState: ObservableObject {
             usageProblems[info.id] = nil
             UsageCache.save(usage)
             Task { await reload() }
-            lastAction = "Removed \(info.title)"
+            lastAction = "Removed \(name)"
         } catch {
             errorMessage = friendlyMessage(error)
         }
@@ -539,9 +549,9 @@ final class AppState: ObservableObject {
             let result = try desktopStore.open(profile?.dataDir ?? desktopStore.newDataDir(for: info.seat))
             errorMessage = nil
             if isNew {
-                lastAction = "New Claude Desktop window for \(info.title): log in there as \(info.email ?? "this account")"
+                lastAction = "New Claude Desktop window for \(names.name(info)): log in there as \(names.email(info) ?? "this account")"
             } else if result == .launched {
-                lastAction = "Opened Claude Desktop for \(info.email ?? info.title)"
+                lastAction = "Opened Claude Desktop for \(names.label(info))"
             }
             reloadDesktop()
         } catch {

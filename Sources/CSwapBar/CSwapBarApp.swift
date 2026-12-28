@@ -33,7 +33,7 @@ struct CSwapBarApp: App {
         var parts: [String] = []
         guard let seat = store.defaultSeat else { return nil }
         if menuBarShowsAccount {
-            parts.append(seat.title)
+            parts.append(store.names.name(seat))
         }
         if menuBarShowsUsage, let five = store.usage[seat.id]?.fiveHour {
             parts.append("\(Int(five.currentUtilization.rounded()))%")

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AccountRowView: View {
     let info: SeatInfo
+    let names: AccountNames
     /// The account the user picked as default.
     let isDefault: Bool
     /// New sessions start here right now. Differs from `isDefault` while the
@@ -72,7 +73,7 @@ struct AccountRowView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(info.email ?? info.title)
+                    Text(names.label(info))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -100,7 +101,7 @@ struct AccountRowView: View {
 
     /// Account name, plus live sessions when any run in this account.
     private var subtitle: String {
-        var parts = [info.seat.isMain ? "main · ~/.claude" : info.title]
+        var parts = [info.seat.isMain && !names.hidesPrivateData ? "main · ~/.claude" : names.name(info)]
         switch info.runningSessions {
         case 0: break
         case 1: parts.append("1 session")
@@ -118,7 +119,7 @@ struct AccountRowView: View {
         ZStack {
             Circle()
                 .fill(isDefault ? Color.accentColor : Color.secondary.opacity(0.22))
-            Text(String((info.email ?? info.title).prefix(1)).uppercased())
+            Text(String(names.label(info).prefix(1)).uppercased())
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(isDefault ? Color.white : Color.primary)
         }
@@ -250,7 +251,7 @@ struct AccountRowView: View {
             Label("another account", systemImage: "exclamationmark.triangle.fill")
                 .font(.caption2)
                 .foregroundStyle(.orange)
-                .help("This Desktop profile is logged in to a claude.ai account that none of your accounts use. Log out there and log in as \(info.email ?? info.title).")
+                .help("This Desktop profile is logged in to a claude.ai account that none of your accounts use. Log out there and log in as \(names.label(info)).")
         } else if !desktop.isLoggedIn {
             Label("waiting for login", systemImage: "person.crop.circle.badge.questionmark")
                 .font(.caption2)
@@ -311,7 +312,7 @@ struct AccountRowView: View {
             Button {
                 onMove(session, target)
             } label: {
-                Label("Move to \(target.title)", systemImage: "arrow.right.circle")
+                Label("Move to \(names.name(target))", systemImage: "arrow.right.circle")
                     .font(.caption2.weight(.semibold))
             }
             .buttonStyle(.borderless)
@@ -319,7 +320,7 @@ struct AccountRowView: View {
         } else if !moveTargets.isEmpty {
             Menu {
                 ForEach(moveTargets) { target in
-                    Button(target.email.map { "\(target.title) (\($0))" } ?? target.title) { onMove(session, target) }
+                    Button(names.email(target).map { "\(names.name(target)) (\($0))" } ?? names.name(target)) { onMove(session, target) }
                 }
             } label: {
                 Label("Move", systemImage: "arrow.right.circle")
@@ -332,7 +333,7 @@ struct AccountRowView: View {
     }
 
     private func moveHelp(_ session: RunningSession, to target: SeatInfo) -> String {
-        let base = "Continue this conversation with \(target.email ?? target.title), like /swap"
+        let base = "Continue this conversation with \(names.label(target)), like /swap"
         return session.isBusy ? base + ". Interrupts the reply in progress." : base
     }
 
