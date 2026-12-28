@@ -27,6 +27,7 @@ struct SeatLoadResult: Sendable {
     var seats: [SeatInfo]
     /// Only read by a full load.
     var defaultSlug: String?
+    var preferredSlug: String?
     var isShellIntegrationInstalled: Bool?
 }
 
@@ -64,6 +65,7 @@ struct SeatLoader: Sendable {
         return SeatLoadResult(
             seats: seats,
             defaultSlug: store.defaultSeat().slug,
+            preferredSlug: store.preferredSeat().slug,
             isShellIntegrationInstalled: ShellIntegration(store: store).isInstalled
         )
     }
