@@ -26,7 +26,7 @@ quit_own_copy() {
 }
 
 quit_own_copy
-"$ROOT_DIR/build-app.sh"
+"$ROOT_DIR/build-app.sh" --native
 
 open_app() {
   /usr/bin/open -n "$APP_BUNDLE"

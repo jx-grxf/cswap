@@ -139,8 +139,9 @@ struct UsageCacheTests {
             try? await Task.sleep(for: .milliseconds(50))
             return (.init(five: 1), nil)
         }, cache: cache)
-        async let first = refresher.refresh([seat("a")])
-        async let second = refresher.refresh([seat("a")])
+        let seats = [seat("a")]
+        async let first = refresher.refresh(seats)
+        async let second = refresher.refresh(seats)
         #expect(await first["a"]?.snapshot != nil)
         #expect(await second["a"]?.snapshot != nil)
         #expect(await calls.count == 1)

@@ -113,14 +113,12 @@ public struct AccountLoader: Sendable {
 
     /// `map` with the calls spread over all cores: each one mostly waits on
     /// the disk or a `security` subprocess.
-    private func concurrentMap<T>(_ seats: [Seat], _ transform: (Seat) -> T) -> [T] {
-        var results = [T?](repeating: nil, count: seats.count)
-        results.withUnsafeMutableBufferPointer { buffer in
-            let slots = buffer
-            DispatchQueue.concurrentPerform(iterations: seats.count) { index in
-                slots[index] = transform(seats[index])
-            }
+    private func concurrentMap<T: Sendable>(_ seats: [Seat], _ transform: @Sendable (Seat) -> T) -> [T] {
+        let results = Locked([T?](repeating: nil, count: seats.count))
+        DispatchQueue.concurrentPerform(iterations: seats.count) { index in
+            let result = transform(seats[index])
+            results.withLock { $0[index] = result }
         }
-        return results.compactMap { $0 }
+        return results.withLock { $0 }.compactMap { $0 }
     }
 }

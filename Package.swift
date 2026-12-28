@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 import PackageDescription
 
 let package = Package(
@@ -15,7 +15,8 @@ let package = Package(
         .executableTarget(
             name: "cswap",
             dependencies: ["CSwapKit"],
-            path: "Sources/cswap"
+            path: "Sources/cswap",
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .executableTarget(
             name: "CSwapBar",
@@ -27,7 +28,8 @@ let package = Package(
             resources: [
                 .copy("Resources/AppLogo.png"),
                 .copy("Resources/StatusIcon.svg"),
-            ]
+            ],
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
             name: "CSwapKitTests",
