@@ -73,6 +73,8 @@ public struct SeatStore: Sendable {
     public var usesLegacyRoot: Bool { root.lastPathComponent == ".claude-seats" }
     public var mainSeat: Seat { Seat(slug: Seat.mainSlug, configDir: home.appendingPathComponent(".claude")) }
     private var defaultFileURL: URL { root.appendingPathComponent(".default") }
+    /// Held while one of the small state files in the root changes.
+    var lockURL: URL { root.appendingPathComponent(".lock") }
     private var preferredFileURL: URL { root.appendingPathComponent(".preferred") }
 
     private var fileManager: FileManager { .default }
@@ -102,6 +104,15 @@ public struct SeatStore: Sendable {
     /// The seat plain `claude` starts when the shell integration is active.
     public func defaultSeat() -> Seat {
         readDefaultSlug().flatMap(seat(named:)) ?? mainSeat
+    }
+
+    /// The seat plain `claude` starts in `folder`: the account bound to it or
+    /// to the closest folder above, else the default. `binding` is nil when
+    /// the default decides, also when the bound account no longer exists.
+    public func seat(startingIn folder: URL) -> (seat: Seat, binding: FolderBinding?) {
+        guard let binding = FolderBindingStore(seats: self).binding(for: folder),
+              let bound = seat(named: binding.slug) else { return (defaultSeat(), nil) }
+        return (bound, binding)
     }
 
     private func readDefaultSlug() -> String? {

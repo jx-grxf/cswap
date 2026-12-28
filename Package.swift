@@ -29,5 +29,10 @@ let package = Package(
                 .copy("Resources/StatusIcon.svg"),
             ]
         ),
+        .testTarget(
+            name: "CSwapKitTests",
+            dependencies: ["CSwapKit"],
+            path: "Tests/CSwapKitTests"
+        ),
     ]
 )
