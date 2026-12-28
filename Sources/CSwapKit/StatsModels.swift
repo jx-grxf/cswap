@@ -33,9 +33,9 @@ public struct StatsBucket: RawRepresentable, Hashable, Codable, Sendable, Compar
         case .beforeSeats:
             return "Usage from before your first extra account. It can't be tied to one account."
         case .deletedTranscripts:
-            return "Usage from transcripts Claude Code has since deleted, taken from its /stats cache. /stats counts each reply about twice, so these are scaled by the ratio measured on the transcripts that still exist, and split by token type like the model's other usage. An estimate, not tied to an account."
+            return "Usage from transcripts Claude Code has since deleted, taken from its /stats cache. Before Claude Code 2.1.354 /stats counted each reply about twice, so older days are scaled by the ratio measured on the transcripts that still exist. All are split by token type like the model's other usage. An estimate, not tied to an account."
         case .unassigned:
-            return "Sessions no account's prompt history, T3 Code or Claude Desktop ties to an account, such as claude -p, SDK runs and scheduled jobs."
+            return "Sessions neither the transcript nor an account's prompt history, T3 Code or Claude Desktop ties to an account here, such as claude -p, SDK runs and scheduled jobs."
         default:
             return nil
         }
@@ -77,6 +77,8 @@ public struct TokenCounts: Codable, Hashable, Sendable {
     /// What was typed and written, without the context read again from cache.
     public var fresh: Int { input + output }
     public var cached: Int { cacheRead + cacheWrite }
+    /// Everything the model read; long-context prices go by this.
+    var prompt: Int { input + cacheRead + cacheWrite }
 
     public static func + (lhs: TokenCounts, rhs: TokenCounts) -> TokenCounts {
         TokenCounts(
@@ -94,7 +96,7 @@ public struct TokenCounts: Codable, Hashable, Sendable {
 /// Usage of one bucket on one local calendar day with one model.
 public struct UsageRow: Codable, Hashable, Sendable {
     public var bucket: StatsBucket
-    /// `yyyy-MM-dd` in the time zone the scan ran in.
+    /// `yyyy-MM-dd` in the current time zone.
     public var day: String
     public var model: String
     public var tokens: TokenCounts
@@ -102,6 +104,18 @@ public struct UsageRow: Codable, Hashable, Sendable {
     public var messages: Int
     /// Claude Code's `entrypoint`: cli, claude-desktop, t3-code, sdk-py, …
     public var source: String?
+    /// The part of `tokens` in prompts longer than each threshold, for
+    /// models that cost more there.
+    var longPrompts: [Int: TokenCounts] = [:]
+
+    init(bucket: StatsBucket, day: String, model: String, tokens: TokenCounts, messages: Int, source: String?) {
+        self.bucket = bucket
+        self.day = day
+        self.model = model
+        self.tokens = tokens
+        self.messages = messages
+        self.source = source
+    }
 }
 
 public enum UsageSource {

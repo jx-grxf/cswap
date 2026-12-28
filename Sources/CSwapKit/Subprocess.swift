@@ -45,7 +45,9 @@ public struct Subprocess: Sendable {
         let timedOut = exited.wait(timeout: deadline) == .timedOut
         if timedOut {
             process.terminate()
-            if exited.wait(timeout: .now() + 1) == .timedOut { kill(process.processIdentifier, SIGKILL) }
+            if exited.wait(timeout: .now() + 1) == .timedOut, process.isRunning {
+                ProcessSignal.send(SIGKILL, to: process.processIdentifier)
+            }
         }
         // A background child of the tool can hold the pipe open after the
         // tool itself is gone; don't wait for that one.

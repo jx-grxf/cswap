@@ -256,7 +256,7 @@ public struct SeatStore: Sendable {
         let pids = Set(names.compactMap { name in
             name.split(separator: ".", maxSplits: 1).first.flatMap { Int32($0) }
         })
-        return pids.filter { $0 > 1 && kill($0, 0) == 0 }.count
+        return pids.filter(ProcessSignal.isRunning).count
     }
 
     /// Live Claude Code sessions in this seat, newest first, from the
@@ -269,7 +269,7 @@ public struct SeatStore: Sendable {
             .compactMap { name -> RunningSession? in
                 guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)),
                       var session = try? JSONDecoder().decode(RunningSession.self, from: data),
-                      session.pid > 1, kill(session.pid, 0) == 0 else { return nil }
+                      ProcessSignal.isRunning(session.pid) else { return nil }
                 session.seatSlug = seat.slug
                 return session
             }

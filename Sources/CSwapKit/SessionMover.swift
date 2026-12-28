@@ -175,12 +175,13 @@ public struct SessionMover: Sendable {
         claude: ProcessTable.Entry, sessionID: String, shellPID: Int32?,
         workingDirectory: String?, to target: Seat, cliPath: String
     ) throws -> Handoff {
+        guard claude.pid > 1 else { throw MoveError.noClaudeProcess }
         let words = [target.slug, "--", "--resume", sessionID]
         try store.noteMove(of: sessionID, to: target)
 
         if let shellPID, claude.ppid == shellPID {
             try store.writeHandoff(shellPID: shellPID, arguments: words)
-            kill(claude.pid, SIGTERM)
+            Self.end(claude)
             return .sameTab
         }
 
@@ -195,8 +196,15 @@ public struct SessionMover: Sendable {
             throw error
         }
         guard TerminalLauncher.dryRunPath != nil || wasTaken(ticket) else { throw MoveError.windowDidNotOpen }
-        if ProcessTable.current().entries[claude.pid]?.isClaude == true { kill(claude.pid, SIGTERM) }
+        Self.end(claude)
         return .newWindow
+    }
+
+    /// Looks once more: while the window opened the session can have ended and
+    /// its PID can have gone to another process.
+    private static func end(_ claude: ProcessTable.Entry) {
+        guard let current = ProcessTable.current().entries[claude.pid], current.ppid == claude.ppid, current.isClaude else { return }
+        ProcessSignal.send(SIGTERM, to: claude.pid)
     }
 
     private func wasTaken(_ ticket: URL) -> Bool {

@@ -166,7 +166,7 @@ public struct StatsReport: Sendable {
                 model: model,
                 tokens: tokens,
                 messages: rows.reduce(0) { $0 + $1.messages },
-                cost: price?.cost(of: tokens),
+                cost: price?.cost(of: rows),
                 share: Double(tokens.total) / total
             )
         }
@@ -182,7 +182,7 @@ public struct StatsReport: Sendable {
             let rows = everyRow.filter { $0.bucket == bucket }
             let tokens = rows.reduce(TokenCounts()) { $0 + $1.tokens }
             let costs = Dictionary(grouping: rows, by: \.model).compactMap { model, rows in
-                prices.price(for: model)?.cost(of: rows.reduce(TokenCounts()) { $0 + $1.tokens })
+                prices.price(for: model)?.cost(of: rows)
             }
             return AccountLine(
                 bucket: bucket,

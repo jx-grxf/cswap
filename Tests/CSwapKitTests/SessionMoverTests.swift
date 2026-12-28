@@ -124,7 +124,7 @@ struct SessionMoverTests {
     }
 
     @Test func windowThatOpensTooLateResumesNothing() throws {
-        let command = SessionMover.windowCommand(words: ["client", "--", "--resume", "x"], ticket: home.url.path + "/gone", oldPID: 1, cliPath: "/usr/bin/touch")
+        let command = SessionMover.windowCommand(words: ["client", "--", "--resume", "x"], ticket: home.url.path + "/gone", oldPID: getpid(), cliPath: "/usr/bin/touch")
         let output = Subprocess.run("/bin/bash", ["-c", "cd '\(home.url.path)'; _cswap_session() { touch resumed; }; " + command])
         #expect(output.text.contains("too late"))
         #expect(!home.exists("resumed"))
@@ -165,6 +165,17 @@ struct SessionMoverTests {
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: note.path)
         #expect(!store.takeMove(of: "session-1", to: client))
     }
+}
+
+struct ProcessSignalTests {
+    /// Signal 0 only asks whether a process is there.
+    @Test(arguments: [0, 1, -1, -500])
+    func neverReachesMoreThanOneProcess(_ pid: pid_t) {
+        #expect(!ProcessSignal.send(0, to: pid))
+        #expect(!ProcessSignal.isRunning(pid))
+    }
+
+    @Test func seesARunningProcess() { #expect(ProcessSignal.isRunning(getpid())) }
 }
 
 struct SubprocessTests {
