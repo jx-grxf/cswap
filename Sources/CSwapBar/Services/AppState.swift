@@ -2,34 +2,11 @@ import Foundation
 import CSwapKit
 import SwiftUI
 
-/// What the menu shows for one seat.
-struct SeatInfo: Identifiable, Equatable {
-    let seat: Seat
-    var email: String?
-    var organizationName: String?
-    var planLabel: String?
-    var isLoggedIn: Bool
-    /// claude.ai account id from `.claude.json`, kept so matching Claude
-    /// Desktop profiles doesn't parse that file again.
-    var accountUUID: String?
-    var sessions: [RunningSession]
-    /// Claude Desktop profile logged in to this account, or the one CSwap
-    /// created for it that is still waiting for its login.
-    var desktop: DesktopProfile?
-    /// The profile is logged in to a claude.ai account no seat uses.
-    var desktopHasForeignLogin = false
-
-    var runningSessions: Int { sessions.count }
-
-    var id: String { seat.slug }
-    var title: String { seat.isMain ? "main" : seat.slug }
-}
-
 @MainActor
 final class AppState: ObservableObject {
     static let shared = AppState()
 
-    @Published private(set) var seats: [SeatInfo] = []
+    @Published private(set) var seats: [Account] = []
     @Published private(set) var defaultSlug = Seat.mainSlug
     /// The account the user picked; differs from `defaultSlug` only while
     /// new sessions avoid it because it hit its limit.
@@ -60,7 +37,7 @@ final class AppState: ObservableObject {
     private var watcher: SeatWatcher?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var lastActionClear: Task<Void, Never>?
-    private var pendingLoad = SeatLoadRequest()
+    private var pendingLoad = AccountLoadRequest()
     private var loadTask: Task<Void, Never>?
     /// Counts the app's own changes to the seat list and the default seat. A
     /// load that started before one of them is dropped and run again.
@@ -75,17 +52,17 @@ final class AppState: ObservableObject {
         AccountNames(hidesPrivateData: hidesPrivateData, order: seats.map(\.id))
     }
 
-    var preferredSeat: SeatInfo? {
+    var preferredSeat: Account? {
         seats.first { $0.id == preferredSlug }
     }
 
-    var defaultSeat: SeatInfo? {
+    var defaultSeat: Account? {
         seats.first { $0.id == defaultSlug }
     }
 
     /// Another seat logged in to the same claude.ai account, usually after a
     /// `/login` inside the wrong seat. Both then share one quota.
-    func duplicate(of info: SeatInfo) -> SeatInfo? {
+    func duplicate(of info: Account) -> Account? {
         guard let email = info.email else { return nil }
         return seats.first { $0.id != info.id && $0.email?.caseInsensitiveCompare(email) == .orderedSame }
     }
@@ -93,7 +70,7 @@ final class AppState: ObservableObject {
     /// `duplicate(of:)`'s title for every seat that has one, keyed by slug:
     /// one pass for the whole menu instead of a scan of all seats per row.
     func duplicateTitles() -> [String: String] {
-        var byEmail: [String: [SeatInfo]] = [:]
+        var byEmail: [String: [Account]] = [:]
         for info in seats {
             guard let email = info.email else { continue }
             byEmail[email.lowercased(), default: []].append(info)
@@ -111,7 +88,7 @@ final class AppState: ObservableObject {
         usage = UsageCache.load()
         // The first load runs before the menu can open, so it never shows an
         // empty list; every later one runs off the main thread.
-        show(seatLoader.load(SeatLoadRequest(everything: true), current: []))
+        show(seatLoader.load(AccountLoadRequest(everything: true), current: []))
         refreshShellIntegration()
         restartUsageTimer()
         startWatching()
@@ -133,7 +110,7 @@ final class AppState: ObservableObject {
     }
 
     func reloadDesktop() {
-        Task { await load(SeatLoadRequest(desktop: true)) }
+        Task { await load(AccountLoadRequest(desktop: true)) }
     }
 
     /// Follows what `cswap` and Claude Code change on disk.
@@ -152,7 +129,7 @@ final class AppState: ObservableObject {
     /// Session records change on every reply and Claude Code rewrites a
     /// seat's `.claude.json` many times an hour; read again only what changed.
     private func apply(_ changes: Set<SeatWatcher.Change>) {
-        var request = SeatLoadRequest()
+        var request = AccountLoadRequest()
         for change in changes {
             switch change {
             case .seats: request.everything = true
@@ -196,18 +173,18 @@ final class AppState: ObservableObject {
     /// Reads every seat again. The work runs off the main thread, so the
     /// menu stays responsive with many accounts.
     func reload() async {
-        await load(SeatLoadRequest(everything: true))
+        await load(AccountLoadRequest(everything: true))
     }
 
     /// Reads one seat's login and profile again.
     func reload(seat slug: String) async {
-        await load(SeatLoadRequest(seats: [slug]))
+        await load(AccountLoadRequest(seats: [slug]))
     }
 
     /// Loads run one at a time. A request made while one runs is merged into
     /// the next, and the caller resumes once the queue is empty, so its
     /// request is in `seats` by then.
-    private func load(_ request: SeatLoadRequest) async {
+    private func load(_ request: AccountLoadRequest) async {
         pendingLoad.merge(request)
         if loadTask == nil {
             loadTask = Task { [weak self] in await self?.runLoads() }
@@ -215,15 +192,15 @@ final class AppState: ObservableObject {
         await loadTask?.value
     }
 
-    private var seatLoader: SeatLoader {
-        SeatLoader(store: store, reader: reader, desktopStore: desktopStore)
+    private var seatLoader: AccountLoader {
+        AccountLoader(store: store)
     }
 
     private func runLoads() async {
         let loader = seatLoader
         while !pendingLoad.isEmpty {
             let request = pendingLoad
-            pendingLoad = SeatLoadRequest()
+            pendingLoad = AccountLoadRequest()
             let current = seats
             let edits = localEdits
             let result = await Task.detached(priority: .userInitiated) {
@@ -232,13 +209,13 @@ final class AppState: ObservableObject {
             if edits == localEdits {
                 show(result)
             } else {
-                pendingLoad.merge(SeatLoadRequest(everything: true))
+                pendingLoad.merge(AccountLoadRequest(everything: true))
             }
         }
         loadTask = nil
     }
 
-    private func show(_ result: SeatLoadResult) {
+    private func show(_ result: AccountLoadResult) {
         if seats != result.seats { seats = result.seats }
         // Numbers cached for another login of the same seat are wrong now.
         for info in seats where usage[info.id]?.belongs(to: info.email) == false {
@@ -313,7 +290,7 @@ final class AppState: ObservableObject {
         lastAction = "\(names.name(current)) is at its limit — new sessions now use \(names.label(best)) until it has room again. Move running ones: /swap"
     }
 
-    private func moveNewSessions(to info: SeatInfo) {
+    private func moveNewSessions(to info: Account) {
         do {
             try store.setTemporaryDefault(info.seat)
             localEdits += 1
@@ -360,7 +337,7 @@ final class AppState: ObservableObject {
 
     /// Makes `seat` the account plain `claude` starts. Running sessions keep
     /// their account; nothing about any login changes.
-    func makeDefault(_ info: SeatInfo) {
+    func makeDefault(_ info: Account) {
         do {
             try store.setDefault(info.seat)
             localEdits += 1
@@ -383,7 +360,7 @@ final class AppState: ObservableObject {
         makeDefault(best)
     }
 
-    private func headroom(_ info: SeatInfo) -> Double {
+    private func headroom(_ info: Account) -> Double {
         usage[info.id]?.headroom ?? -1
     }
 
@@ -395,7 +372,7 @@ final class AppState: ObservableObject {
             localEdits += 1
             // Listed at once as not logged in; the background load fills it in.
             let index = seats.firstIndex { !$0.seat.isMain && $0.id > slug } ?? seats.endIndex
-            seats.insert(SeatInfo(seat: seat, isLoggedIn: false, sessions: []), at: index)
+            seats.insert(Account(seat: seat, isLoggedIn: false, sessions: []), at: index)
             logIn(seat, email: email)
             Task { await reload() }
             return true
@@ -415,7 +392,7 @@ final class AppState: ObservableObject {
 
     /// Starts the seat through the shell integration when it's installed,
     /// so `/swap` in that window restarts in the same tab.
-    func openSession(_ info: SeatInfo) {
+    func openSession(_ info: Account) {
         let slug = TerminalLauncher.shellQuoted(info.id)
         let fallback = cliCommand([info.id])
         guard let fallback else { return }
@@ -428,7 +405,7 @@ final class AppState: ObservableObject {
     }
 
     /// Moves a running session to `target`, the same way `/swap` does.
-    func move(_ session: RunningSession, to target: SeatInfo) {
+    func move(_ session: RunningSession, to target: Account) {
         let cliPath = store.home.appendingPathComponent(".local/bin/cswap").path
         let cli = FileManager.default.isExecutableFile(atPath: cliPath) ? cliPath : (Self.bundledCLI?.path ?? cliPath)
         do {
@@ -442,7 +419,7 @@ final class AppState: ObservableObject {
     }
 
     /// Accounts a session in `info` can move to: logged in, another login.
-    func moveTargets(from info: SeatInfo) -> [SeatInfo] {
+    func moveTargets(from info: Account) -> [Account] {
         seats.filter { other in
             guard other.id != info.id, other.isLoggedIn else { return false }
             guard let mine = info.email, let theirs = other.email else { return true }
@@ -450,7 +427,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    func remove(_ info: SeatInfo) {
+    func remove(_ info: Account) {
         let name = names.name(info)
         do {
             try store.remove(info.seat)
@@ -468,7 +445,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    func revealInFinder(_ info: SeatInfo) {
+    func revealInFinder(_ info: Account) {
         NSWorkspace.shared.activateFileViewerSelecting([info.seat.configDir])
     }
 
@@ -536,7 +513,7 @@ final class AppState: ObservableObject {
 
     var isDesktopInstalled: Bool { desktopStore.appURL != nil }
 
-    func openDesktop(_ info: SeatInfo) {
+    func openDesktop(_ info: Account) {
         do {
             // Match the profiles again, since a Desktop sign-in can change
             // without an event, but with the account ids the last load read:
@@ -559,12 +536,12 @@ final class AppState: ObservableObject {
         }
     }
 
-    func quitDesktop(_ info: SeatInfo) {
+    func quitDesktop(_ info: Account) {
         guard let profile = info.desktop else { return }
         desktopStore.quit(profile)
     }
 
-    func revealDesktopFolder(_ info: SeatInfo) {
+    func revealDesktopFolder(_ info: Account) {
         guard let profile = info.desktop else { return }
         NSWorkspace.shared.activateFileViewerSelecting([profile.dataDir])
     }

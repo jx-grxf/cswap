@@ -2,7 +2,7 @@ import CSwapKit
 import SwiftUI
 
 struct AccountRowView: View {
-    let info: SeatInfo
+    let info: Account
     let names: AccountNames
     /// The account the user picked as default.
     let isDefault: Bool
@@ -14,9 +14,9 @@ struct AccountRowView: View {
     /// Short name of another account logged in to the same claude.ai login.
     let duplicateOf: String?
     /// Accounts this account's sessions can move to.
-    let moveTargets: [SeatInfo]
+    let moveTargets: [Account]
     let showsDesktop: Bool
-    let onMove: (RunningSession, SeatInfo) -> Void
+    let onMove: (RunningSession, Account) -> Void
     let onMakeDefault: () -> Void
     let onOpen: () -> Void
     let onOpenDesktop: () -> Void
@@ -102,7 +102,7 @@ struct AccountRowView: View {
     /// Account name, plus live sessions when any run in this account.
     private var subtitle: String {
         var parts = [info.seat.isMain && !names.hidesPrivateData ? "main · ~/.claude" : names.name(info)]
-        switch info.runningSessions {
+        switch info.sessions.count {
         case 0: break
         case 1: parts.append("1 session")
         case let count: parts.append("\(count) sessions")
@@ -332,7 +332,7 @@ struct AccountRowView: View {
         }
     }
 
-    private func moveHelp(_ session: RunningSession, to target: SeatInfo) -> String {
+    private func moveHelp(_ session: RunningSession, to target: Account) -> String {
         let base = "Continue this conversation with \(names.label(target)), like /swap"
         return session.isBusy ? base + ". Interrupts the reply in progress." : base
     }

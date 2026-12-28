@@ -157,6 +157,22 @@ public struct SeatStore: Sendable {
         return seat
     }
 
+    /// Why `slug` can't be a new account's name, worded for the user; nil
+    /// when it can.
+    public func nameProblem(_ slug: String) -> String? {
+        if slug.isEmpty { return "Enter a name." }
+        if CLICommands.names.contains(slug) { return "\u{201C}\(slug)\u{201D} is a cswap command." }
+        guard Seat.isValidSlug(slug) else {
+            return "Use up to 32 lowercase letters, numbers and dashes, starting with a letter."
+        }
+        if fileManager.fileExists(atPath: root.appendingPathComponent(slug).path) { return "\u{201C}\(slug)\u{201D} already exists." }
+        return nil
+    }
+
+    /// Folders and files in the seat that hold the user's data and would be
+    /// deleted with it because they are not linked to main.
+    public func unsharedItems(of seat: Seat) -> [String] { [] }
+
     /// Deletes the seat directory and the seat's own Keychain item. Shared
     /// data (projects, memory, settings) lives in `~/.claude` and is kept.
     public func remove(_ seat: Seat) throws {

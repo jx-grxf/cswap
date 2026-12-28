@@ -162,7 +162,7 @@ struct MenuContentView: View {
 
     /// An NSAlert rather than a confirmationDialog: a dialog attached to the
     /// menu bar window closes together with it once focus moves.
-    private func confirmRemoval(_ info: SeatInfo) {
+    private func confirmRemoval(_ info: Account) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Remove \(store.names.label(info))?"

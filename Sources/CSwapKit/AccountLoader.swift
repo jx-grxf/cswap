@@ -1,21 +1,27 @@
-import CSwapKit
 import Foundation
 
 /// What a load reads again. Requests made while a load runs are merged into
 /// the next one.
-struct SeatLoadRequest: Sendable {
+public struct AccountLoadRequest: Sendable {
     /// Every seat, the default seat and the shell integration.
-    var everything = false
+    public var everything = false
     /// Login and profile of these seats.
-    var seats: Set<String> = []
+    public var seats: Set<String> = []
     /// Running sessions of every seat.
-    var sessions = false
+    public var sessions = false
     /// Claude Desktop profiles.
-    var desktop = false
+    public var desktop = false
 
-    var isEmpty: Bool { !everything && seats.isEmpty && !sessions && !desktop }
+    public init(everything: Bool = false, seats: Set<String> = [], sessions: Bool = false, desktop: Bool = false) {
+        self.everything = everything
+        self.seats = seats
+        self.sessions = sessions
+        self.desktop = desktop
+    }
 
-    mutating func merge(_ other: SeatLoadRequest) {
+    public var isEmpty: Bool { !everything && seats.isEmpty && !sessions && !desktop }
+
+    public mutating func merge(_ other: AccountLoadRequest) {
         everything = everything || other.everything
         seats.formUnion(other.seats)
         sessions = sessions || other.sessions
@@ -23,24 +29,30 @@ struct SeatLoadRequest: Sendable {
     }
 }
 
-struct SeatLoadResult: Sendable {
-    var seats: [SeatInfo]
+public struct AccountLoadResult: Sendable {
+    public var seats: [Account]
     /// Only read by a full load.
-    var defaultSlug: String?
-    var preferredSlug: String?
-    var isShellIntegrationInstalled: Bool?
+    public var defaultSlug: String?
+    public var preferredSlug: String?
+    public var isShellIntegrationInstalled: Bool?
 }
 
 /// Reads what the menu shows from disk and the Keychain. Each seat costs a
 /// full parse of its `.claude.json`, which grows to several hundred KB, and
 /// a `security` run, so this runs off the main thread and reads seats in
 /// parallel.
-struct SeatLoader: Sendable {
-    let store: SeatStore
-    let reader: SeatCredentialReader
-    let desktopStore: DesktopProfileStore
+public struct AccountLoader: Sendable {
+    public let store: SeatStore
+    public let reader: SeatCredentialReader
+    public let desktopStore: DesktopProfileStore
 
-    func load(_ request: SeatLoadRequest, current: [SeatInfo]) -> SeatLoadResult {
+    public init(store: SeatStore = SeatStore()) {
+        self.store = store
+        reader = SeatCredentialReader()
+        desktopStore = DesktopProfileStore(seats: store)
+    }
+
+    public func load(_ request: AccountLoadRequest, current: [Account] = []) -> AccountLoadResult {
         guard !request.everything, request.seats.isSubset(of: Set(current.map(\.id))) else {
             return loadEverything()
         }
@@ -56,13 +68,13 @@ struct SeatLoader: Sendable {
         if request.desktop || !changed.isEmpty {
             assignDesktop(&seats)
         }
-        return SeatLoadResult(seats: seats)
+        return AccountLoadResult(seats: seats)
     }
 
-    private func loadEverything() -> SeatLoadResult {
+    private func loadEverything() -> AccountLoadResult {
         var seats = concurrentMap(store.seats(), info(for:))
         assignDesktop(&seats)
-        return SeatLoadResult(
+        return AccountLoadResult(
             seats: seats,
             defaultSlug: store.defaultSeat().slug,
             preferredSlug: store.preferredSeat().slug,
@@ -70,10 +82,10 @@ struct SeatLoader: Sendable {
         )
     }
 
-    private func info(for seat: Seat) -> SeatInfo {
+    private func info(for seat: Seat) -> Account {
         let profile = store.profile(of: seat)
         let credentials = reader.credentials(for: seat)
-        return SeatInfo(
+        return Account(
             seat: seat,
             // A profile without a stored login is a leftover from an
             // unfinished login; don't present it as this seat's account.
@@ -86,7 +98,7 @@ struct SeatLoader: Sendable {
         )
     }
 
-    private func assignDesktop(_ seats: inout [SeatInfo]) {
+    private func assignDesktop(_ seats: inout [Account]) {
         let assigned = desktopStore.assign(
             desktopStore.profiles(), toAccounts: seats.map { (slug: $0.id, accountUUID: $0.accountUUID) }
         )

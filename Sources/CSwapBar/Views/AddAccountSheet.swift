@@ -16,7 +16,7 @@ struct AddAccountSheet: View {
 
     private let loginPoll = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
-    private var created: SeatInfo? {
+    private var created: Account? {
         createdSlug.flatMap { slug in store.seats.first { $0.id == slug } }
     }
 
@@ -100,7 +100,7 @@ struct AddAccountSheet: View {
         }
     }
 
-    private func waitingCard(_ info: SeatInfo) -> some View {
+    private func waitingCard(_ info: Account) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if info.isLoggedIn {
                 Label {

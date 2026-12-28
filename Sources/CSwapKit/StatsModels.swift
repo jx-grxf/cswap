@@ -74,6 +74,9 @@ public struct TokenCounts: Codable, Hashable, Sendable {
 
     public var cacheWrite: Int { cacheWrite5m + cacheWrite1h }
     public var total: Int { input + output + cacheRead + cacheWrite }
+    /// What was typed and written, without the context read again from cache.
+    public var fresh: Int { input + output }
+    public var cached: Int { cacheRead + cacheWrite }
 
     public static func + (lhs: TokenCounts, rhs: TokenCounts) -> TokenCounts {
         TokenCounts(
