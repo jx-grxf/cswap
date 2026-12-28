@@ -26,3 +26,21 @@ A Desktop folder belongs to the account whose claude.ai login it holds. CSwap co
 
 Once a second instance runs, the Dock icon only brings an existing window to the front and won't start your normal profile. Open each account from CSwap or with `cswap desktop <name>` instead. Quitting from CSwap sends the same signal as Quit in the Dock.
 
+
+## Statistics
+
+Every account links `projects/` to `~/.claude/projects`, so all accounts write their transcripts into one folder. That is also why Claude Code's own `/stats` shows almost the same large numbers in every account: each one counts the transcripts of all of them.
+
+CSwap reads the transcripts once and assigns every model reply to one account, in this order:
+
+1. **Claude Desktop sessions** (`entrypoint: claude-desktop`) run under Desktop's own login. Desktop records each one in `claude-code-sessions/<account id>/…` with the transcript's session id, and the account id matches the one in an account's `.claude.json`. This holds at any date.
+2. **Before the first extra account** was created, `~/.claude` may have been logged in to different claude.ai accounts (CSwap 1 swapped one login). That usage goes to *Before accounts*.
+3. **Prompt history.** `history.jsonl` is not shared; every typed prompt lands in the history of the account it was typed in. A reply belongs to the account with the latest prompt of its session before it, so a session moved with `/swap` is split at the move.
+4. **Config folder.** T3 Code starts each Claude provider with its own `CLAUDE_CONFIG_DIR` and stores each run's session id in `~/.t3/userdata/statev2.sqlite`; CSwap maps the provider's folder to an account. Live session records (`<account>/sessions/<pid>.json`) are remembered the same way.
+5. Anything left, such as `claude -p` from scripts or SDK runs, is shown as *Unassigned*, broken down by app.
+
+Claude Code deletes old transcripts after a while, but its `/stats` cache (`stats-cache.json` in each account) keeps daily totals per model. CSwap counts every transcript line the way `/stats` does as well, and whatever `/stats` knew about a day beyond that comes from deleted transcripts. That part is shown as *Deleted transcripts*: scaled to replies counted once with the ratio measured on the transcripts that still exist, split into token types like the model's other usage, and not tied to an account. It is an estimate. CSwap keeps the highest daily totals it has seen, so they stay when an account is removed.
+
+Claude Code writes one transcript line per content block (text, thinking, each tool call), and each line repeats the reply's token usage. CSwap counts each reply once by its message and request id, which matches what the API bills. `/stats` adds up every line, so it shows roughly twice as many tokens.
+
+Results are kept in `~/.cswap/.stats/usage.json` together with how far each transcript was read, so a refresh only reads new lines, and usage from transcripts Claude Code has since deleted stays. Costs use the Claude prices from LiteLLM's public price list, cached in `~/.cswap/.stats/prices.json` and fetched again after a day. They show what the tokens would cost on the API; a subscription doesn't bill per token, and long-context surcharges are left out. Nothing else is sent anywhere.

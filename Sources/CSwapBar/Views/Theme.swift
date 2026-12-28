@@ -1,3 +1,4 @@
+import CSwapKit
 import SwiftUI
 
 /// Spacing, radii and motion for the popover and settings. Values follow the
@@ -30,6 +31,28 @@ enum UsageTint {
         case ..<60: return .green
         case ..<85: return .orange
         default: return .red
+        }
+    }
+}
+
+/// Colors for the statistics window. Accounts are real categories, so each
+/// gets its own hue; the two buckets that belong to no account stay gray.
+/// Totals use Claude Code's orange so the numbers read like /stats.
+enum StatsTint {
+    static let tokens = Color(red: 0.85, green: 0.47, blue: 0.34)
+
+    private static let accounts: [Color] = [.blue, .green, .orange, .purple, .teal, .pink, .indigo]
+
+    static func color(for bucket: StatsBucket, in buckets: [StatsBucket]) -> Color {
+        guard bucket.seatSlug != nil else { return .gray }
+        let seats = buckets.filter { $0.seatSlug != nil }
+        return accounts[(seats.firstIndex(of: bucket) ?? 0) % accounts.count]
+    }
+
+    static func color(for selection: StatsSelection, in buckets: [StatsBucket]) -> Color {
+        switch selection {
+        case .all: return tokens
+        case let .bucket(bucket): return color(for: bucket, in: buckets)
         }
     }
 }

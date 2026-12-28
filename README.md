@@ -38,6 +38,14 @@ Several Claude accounts on one Mac, all logged in at once. A menu bar app and th
 - Your existing Desktop login shows up under the account it belongs to. MCP servers from your normal Desktop config carry over to the other windows.
 - Open, bring to the front or quit each window from the menu or with `cswap desktop <name>`.
 
+**Statistics**
+
+- Tokens, replies, sessions, active days, streaks and an activity heatmap per account and for all accounts together, in the menu bar app and with `cswap stats`.
+- Split by model, by token type (input, output, cache read and write) and by app: Claude Code CLI, Claude Desktop, T3 Code, Agent SDK.
+- An estimate of what the tokens would cost at API list prices, from the [LiteLLM price list](https://github.com/BerriAI/litellm), fetched at most once a day. Without it, costs are left out.
+- Usage is tied to the account it ran on: by the account's prompt history, by Claude Desktop's login for sessions Desktop started, and by the provider's config folder for sessions T3 Code started. Each reply counts once, so the numbers are lower than Claude Code's `/stats` (see [How it works](docs/how-it-works.md#statistics)).
+- Read locally from the transcripts and kept in `~/.cswap/.stats`, so history stays after Claude Code deletes old transcripts. Usage whose transcripts were deleted before CSwap saw them is estimated from Claude Code's `/stats` cache and shown separately.
+
 **Menu bar**
 
 - 5-hour, weekly and per-model usage for every account, with reset times and how old cached numbers are.
@@ -106,6 +114,9 @@ The dot marks the default account, the one plain `claude` starts.
 | `cswap remove <name>` | Delete an account and its login; shared data stays |
 | `/swap [account]` | Inside a session: continue it with another account |
 | `cswap sessions` | List running sessions per account |
+| `cswap stats [name]` | Tokens, sessions and cost per account; ←/→ switches account, Tab the page, 1/2/3 the range |
+| `cswap stats --7d \| --30d` | Same for the last 7 or 30 days |
+| `cswap stats --plain \| --json` | Print once instead of the interactive view |
 | `cswap desktop` | Show each account's Claude Desktop window |
 | `cswap desktop <name> [--quit]` | Open, or quit, Claude Desktop with that account |
 | `cswap move <name> --pid <pid>` | Move a running session from outside it |
@@ -127,6 +138,7 @@ Click the gauge icon to open the menu.
 - The **terminal** button opens Claude Code with that account, the **window** button opens Claude Desktop with it. The first time, Desktop opens on its login screen; sign in there with that account.
 - **Right-click an account** to log it in again, show its folders, quit its Desktop window or remove it.
 - **Move to …** next to a running session continues it on another account.
+- **Statistics** (chart icon) opens usage per account: all accounts or one in the sidebar, the range in the toolbar.
 - **Settings** (gear icon) sets the refresh interval, the automatic default switch, Claude Desktop, launch at login, the menu bar label and the update channel.
 
 > [!IMPORTANT]
